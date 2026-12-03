@@ -12,6 +12,8 @@ class ToolTrace:
     args: dict[str, Any] = field(default_factory=dict)
     output_preview: str = ""
     success: bool = True
+    error_code: str | None = None
+    duration_ms: float | None = None
 
 
 @dataclass
@@ -21,6 +23,7 @@ class EvalTrace:
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
     tool_calls: list[ToolTrace] = field(default_factory=list)
+    system_events: list[dict[str, Any]] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
     @property
@@ -44,50 +47,55 @@ class EvalTrace:
                     "args": item.args,
                     "output_preview": item.output_preview,
                     "success": item.success,
+                    "error_code": item.error_code,
+                    "duration_ms": item.duration_ms,
                 }
                 for item in self.tool_calls
             ],
+            "system_events": list(self.system_events),
             "errors": list(self.errors),
         }
 
 
-def extract_tool_trace(messages: list[Any]) -> list[ToolTrace]:
+def extract_trace_from_trajectory(
+    entries: list[dict[str, Any]]
+) -> tuple[list[ToolTrace], list[dict[str, Any]]]:
+    """Extract structured tool traces and system behavior records from FalcoHarness.get_trajectory()."""
     calls_by_id: dict[str, ToolTrace] = {}
     ordered: list[ToolTrace] = []
-    for message in messages:
-        class_name = message.__class__.__name__
-        if class_name == "AIMessage":
-            for tool_call in message.tool_calls or []:
-                call_id = str(tool_call.get("id", ""))
+    system_events: list[dict[str, Any]] = []
+
+    for entry in entries:
+        kind = entry.get("kind")
+        payload = entry.get("payload") or {}
+        meta = entry.get("meta") or {}
+
+        if not entry.get("model_visible", True):
+            system_events.append(
+                {"seq": entry.get("seq"), "kind": kind, "payload": payload, "meta": meta}
+            )
+            continue
+
+        if kind == "assistant":
+            for tc in payload.get("tool_calls") or []:
+                cid = str(tc.get("call_id") or tc.get("id") or "")
                 item = ToolTrace(
-                    name=str(tool_call.get("name", "")),
-                    tool_call_id=call_id,
-                    args=tool_call.get("args", {}) if isinstance(tool_call.get("args"), dict) else {},
+                    name=str(tc.get("name", "")),
+                    tool_call_id=cid,
+                    args=tc.get("arguments") if isinstance(tc.get("arguments"), dict) else {},
                 )
-                calls_by_id[call_id] = item
+                calls_by_id[cid] = item
                 ordered.append(item)
-        elif class_name == "ToolMessage":
-            call_id = str(getattr(message, "tool_call_id", "") or "")
-            item = calls_by_id.get(call_id)
+        elif kind == "tool_result":
+            cid = str(payload.get("tool_call_id") or "")
+            item = calls_by_id.get(cid)
             if item is None:
-                item = ToolTrace(name=str(getattr(message, "name", "") or ""), tool_call_id=call_id)
+                item = ToolTrace(name=str(payload.get("tool_name") or ""), tool_call_id=cid)
                 ordered.append(item)
-            output = str(message.content or "")
-            item.output_preview = output[:500]
-            item.success = not _looks_like_tool_failure(output)
-    return ordered
+            item.output_preview = str(payload.get("model_output") or "")[:500]
+            item.success = not bool(payload.get("is_error", False))
+            item.error_code = payload.get("error_code")
+            if isinstance(meta.get("duration_ms"), (int, float)):
+                item.duration_ms = float(meta["duration_ms"])
 
-
-def _looks_like_tool_failure(output: str) -> bool:
-    lowered = output.lower()
-    return any(
-        marker in lowered
-        for marker in (
-            "tool execution failed",
-            "traceback",
-            "not found",
-            "refusing to",
-            "outside allowed",
-            "unsupported",
-        )
-    )
+    return ordered, system_events

@@ -2,7 +2,17 @@
 .vscode
 .tiktoken
 
-__pycache__
+__pycache__/
+*.pyc
+.pytest_cache/
+
+.falco/*.sqlite
+.falco/*.sqlite-wal
+.falco/*.sqlite-shm
+.falco/blobs/
+.falco/telemetry.ndjson
+.falco/skill-snapshots/
+.falco/mcp-pins.json
 
 BaseModel.md
 Agent.md

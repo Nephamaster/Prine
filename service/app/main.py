@@ -1,167 +1,214 @@
 from __future__ import annotations
 
-import asyncio
-import json
-from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
-
-from service.app.runtime import runtime
-from service.app.schemas import (
-    ChatRequest,
-    ChatResponse,
-    HealthResponse,
-    MCPCatalogResponse,
-    RAGIndexRequest,
-    RAGIndexResponse,
-    RAGSearchRequest,
-    RAGSearchResponse,
+from .runtime import BusyConversationError, FalcoServiceController, ServiceRuntimeManager
+from .schemas import (
+    CompactRequest,
+    CreateConversationRequest,
+    ResolveWaitRequest,
+    SubmitRequest,
 )
 
 
-app = FastAPI(title="Falco Service", version="0.1.0")
-
-
-def _cors_origins() -> list[str]:
-    orchestrator = runtime.get_orchestrator()
-    origins = [item.strip() for item in orchestrator.settings.cors_origins if item.strip()]
-    return origins
-
-
-def _cors_origin_regex() -> str | None:
-    orchestrator = runtime.get_orchestrator()
-    regexes = [item.strip() for item in orchestrator.settings.cors_origin_regexes if item.strip()]
-    if not regexes:
-        return None
-    if len(regexes) == 1:
-        return regexes[0]
-    return "|".join(f"(?:{pattern})" for pattern in regexes)
-
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors_origins(),
-    allow_origin_regex=_cors_origin_regex(),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-def _resolve_workspace_path(workspace_root, raw_path: str):
-    target = (workspace_root / raw_path).resolve()
+def create_app(
+    *,
+    config_path: Path | None = None,
+    profile: str | None = None,
+    controller: FalcoServiceController | None = None,
+) -> Any:
+    """Build FastAPI application wired to FalcoServiceController."""
     try:
-        rel = target.relative_to(workspace_root.resolve())
-    except ValueError as exc:
-        raise ValueError("Path escapes workspace root.") from exc
-    blocked_parts = {".git", ".falco", ".next", ".venv", "__pycache__", "node_modules", "venv"}
-    if set(rel.parts) & blocked_parts or target.name.startswith(".env") or target.suffix.lower() in {".pem", ".key"}:
-        raise ValueError("Refusing to index sensitive or generated path.")
-    return target
+        from fastapi import FastAPI, HTTPException, Query  # type: ignore[import-not-found]
+        from fastapi.middleware.cors import CORSMiddleware  # type: ignore[import-not-found]
+        from fastapi.responses import StreamingResponse  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise RuntimeError(
+            "FastAPI is required to run the HTTP server. Install dependencies via `pip install -r requirements.txt`."
+        ) from exc
 
+    manager = ServiceRuntimeManager(config_path=config_path, profile=profile)
+    state: dict[str, FalcoServiceController | None] = {"controller": controller}
 
-@app.get("/api/v1/health", response_model=HealthResponse)
-def health() -> HealthResponse:
-    return HealthResponse(status="ok", service="falco-api")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if state["controller"] is None:
+            state["controller"] = await manager.startup()
+        try:
+            yield
+        finally:
+            if controller is None:
+                await manager.shutdown()
 
+    app = FastAPI(title="Falco v2 Runtime API", version="2.0.0", lifespan=lifespan)
 
-@app.get("/api/v1/mcp/catalog", response_model=MCPCatalogResponse)
-def mcp_catalog() -> MCPCatalogResponse:
-    orchestrator = runtime.get_orchestrator()
-    mcp = getattr(orchestrator, "mcp", None)
-    if mcp is None:
-        return MCPCatalogResponse(result="MCP registry is not configured.")
-    return MCPCatalogResponse(result=mcp.catalog())
+    # Configure CORS from settings when available
+    try:
+        from harness.config.settings import FalcoSettings
 
-
-@app.post("/api/v1/chat", response_model=ChatResponse)
-def chat(payload: ChatRequest) -> ChatResponse:
-    orchestrator = runtime.get_orchestrator()
-    if payload.resume:
-        answer = orchestrator.resume(
-            user_input=payload.message,
-            thread_id=payload.thread_id,
-            user_response_preference=payload.user_response_preference,
+        cfg = (
+            controller.harness.settings
+            if controller is not None
+            else FalcoSettings.load(config_path, profile=profile or "default")
         )
-    else:
-        answer = orchestrator.invoke(
-            user_input=payload.message,
-            thread_id=payload.thread_id,
-            user_response_preference=payload.user_response_preference,
-        )
-    return ChatResponse(thread_id=payload.thread_id, answer=answer)
+        origins = list(cfg.service.cors_origins)
+        origin_regex = "|".join(cfg.service.cors_origin_regexes) if cfg.service.cors_origin_regexes else None
+    except Exception:
+        origins = ["http://127.0.0.1:1357", "http://localhost:1357"]
+        origin_regex = r"^http://10\.108\.18\.\d+:1357$"
 
-
-def _sse_event(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-
-
-def _chunk_text(text: str, size: int = 24) -> list[str]:
-    if not text:
-        return [""]
-    return [text[index:index + size] for index in range(0, len(text), size)]
-
-
-async def _stream_answer(thread_id: str, message: str, user_response_preference: str, resume: bool = False) -> AsyncIterator[str]:
-    orchestrator = runtime.get_orchestrator()
-    if resume:
-        answer = orchestrator.resume(
-            user_input=message,
-            thread_id=thread_id,
-            user_response_preference=user_response_preference,
-        )
-    else:
-        answer = orchestrator.invoke(
-            user_input=message,
-            thread_id=thread_id,
-            user_response_preference=user_response_preference,
-        )
-    yield _sse_event("start", {"thread_id": thread_id})
-
-    for chunk in _chunk_text(answer):
-        yield _sse_event("delta", {"content": chunk})
-        await asyncio.sleep(0.01)
-
-    if not answer.strip():
-        yield _sse_event("delta", {"content": ""})
-    yield _sse_event("done", {"answer": answer})
-
-
-@app.post("/api/v1/chat/stream")
-async def chat_stream(payload: ChatRequest) -> StreamingResponse:
-    return StreamingResponse(
-        _stream_answer(
-            thread_id=payload.thread_id,
-            message=payload.message,
-            user_response_preference=payload.user_response_preference,
-            resume=payload.resume,
-        ),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_origin_regex=origin_regex,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
+    def _ctrl() -> FalcoServiceController:
+        c = state["controller"]
+        if c is None:
+            raise HTTPException(status_code=503, detail="Falco runtime not initialized")
+        return c
 
-@app.post("/api/v1/rag/search", response_model=RAGSearchResponse)
-def rag_search(payload: RAGSearchRequest) -> RAGSearchResponse:
-    orchestrator = runtime.get_orchestrator()
-    rag = getattr(orchestrator, "rag", None)
-    if rag is None:
-        return RAGSearchResponse(result="RAG is disabled.")
-    result = rag.search(payload.query, top_k=payload.top_k)
-    return RAGSearchResponse(result=result.render())
+    @app.get("/api/v1/health")
+    async def health() -> dict[str, Any]:
+        return await _ctrl().health()
+
+    @app.get("/api/v1/conversations")
+    async def list_conversations(include_children: bool = False) -> dict[str, Any]:
+        return await _ctrl().list_conversations(include_children=include_children)
+
+    @app.post("/api/v1/conversations")
+    async def create_conversation(req: CreateConversationRequest) -> dict[str, Any]:
+        return await _ctrl().create_conversation(
+            title=req.title, conversation_id=req.conversation_id
+        )
+
+    @app.get("/api/v1/conversations/{conversation_id}")
+    async def get_conversation(conversation_id: str) -> dict[str, Any]:
+        try:
+            return await _ctrl().get_conversation(conversation_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.delete("/api/v1/conversations/{conversation_id}")
+    async def delete_conversation(conversation_id: str) -> dict[str, Any]:
+        try:
+            return await _ctrl().delete_conversation(conversation_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/v1/conversations/{conversation_id}/trajectory")
+    async def get_trajectory(
+        conversation_id: str,
+        before_seq: int | None = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=500),
+        include_system: bool = Query(default=True),
+    ) -> dict[str, Any]:
+        try:
+            return await _ctrl().get_trajectory(
+                conversation_id,
+                before_seq=before_seq,
+                limit=limit,
+                include_system=include_system,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/v1/conversations/{conversation_id}/submissions")
+    async def submit(conversation_id: str, req: SubmitRequest) -> dict[str, Any]:
+        try:
+            return await _ctrl().submit(
+                conversation_id,
+                content=req.content,
+                request_id=req.request_id,
+                when_busy=req.when_busy,
+                response_style=req.response_style,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except BusyConversationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get("/api/v1/conversations/{conversation_id}/events")
+    async def stream_events(conversation_id: str, tail_limit: int = 50):
+        try:
+            await _ctrl().get_conversation(conversation_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        return StreamingResponse(
+            _ctrl().stream_conversation_events(conversation_id, tail_limit=tail_limit),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.post("/api/v1/conversations/{conversation_id}/waits/{wait_id}")
+    async def resolve_wait(
+        conversation_id: str, wait_id: str, req: ResolveWaitRequest
+    ) -> dict[str, Any]:
+        try:
+            return await _ctrl().resolve_wait(
+                conversation_id,
+                wait_id,
+                decision=req.decision,
+                session_grant=req.session_grant,
+                answer=req.answer,
+                comment=req.comment,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/v1/conversations/{conversation_id}/compact")
+    async def compact(conversation_id: str, req: CompactRequest | None = None) -> dict[str, Any]:
+        try:
+            keep = req.keep_recent_entries if req else None
+            return await _ctrl().compact(conversation_id, keep_recent_entries=keep)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/v1/conversations/{conversation_id}/abort")
+    async def abort(conversation_id: str) -> dict[str, Any]:
+        try:
+            return await _ctrl().abort(conversation_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/v1/blobs/{ref_id}")
+    async def read_blob(
+        ref_id: str,
+        offset: int = Query(default=0, ge=0),
+        limit: int = Query(default=6000, ge=1, le=50000),
+    ) -> dict[str, Any]:
+        try:
+            return await _ctrl().read_blob(ref_id, offset=offset, limit=limit)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/v1/mcp/catalog")
+    async def mcp_catalog() -> dict[str, Any]:
+        return await _ctrl().mcp_catalog()
+
+    @app.post("/api/v1/mcp/reload")
+    async def mcp_reload() -> dict[str, Any]:
+        return await _ctrl().mcp_reload()
+
+    return app
 
 
-@app.post("/api/v1/rag/index", response_model=RAGIndexResponse)
-def rag_index(payload: RAGIndexRequest) -> RAGIndexResponse:
-    orchestrator = runtime.get_orchestrator()
-    rag = getattr(orchestrator, "rag", None)
-    if rag is None:
-        return RAGIndexResponse(message="RAG is disabled.")
-    try:
-        target = _resolve_workspace_path(orchestrator.settings.workspace_root, payload.path)
-    except ValueError as exc:
-        return RAGIndexResponse(message=str(exc))
-    message = rag.index_paths([target], drop_old=payload.drop_old)
-    return RAGIndexResponse(message=message)
+try:  # pragma: no cover - exposed for `uvicorn service.app.main:app`
+    app = create_app()
+except RuntimeError:
+    app = None

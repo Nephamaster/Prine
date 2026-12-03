@@ -1,564 +1,744 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import {
+  ConversationSummary,
+  HealthResponse,
+  McpCatalogResponse,
+  TrajectoryEntry,
+  WaitRecord,
+  createConversation,
+  deleteConversation,
+  fetchHealth,
+  fetchMcpCatalog,
+  fetchTrajectory,
+  listConversations,
+  reloadMcp,
+  resolveWait,
+  submitMessage,
+  subscribeConversationEvents,
+  triggerAbort,
+  triggerCompact,
+} from "../lib/api";
+import { InFlightTool, RecordInspector } from "../components/RecordInspector";
+import { TrajectoryView } from "../components/TrajectoryView";
 
-import { fetchHealth, fetchMCPCatalog, streamChat } from "../lib/api";
-
-type ChatItem = {
-  role: "user" | "assistant";
-  content: string;
-};
-
-type ChatSession = {
-  id: string;
-  title: string;
-  threadId: string;
-  responsePreference: string;
-  awaitingResume: boolean;
-  items: ChatItem[];
-  updatedAt: number;
-};
-
-type ConnectionState = "idle" | "checking" | "online" | "offline";
-type HitlPayload = {
-  kind: "approval" | "clarification";
-  request_id?: string;
-  question?: string;
-  clarification_type?: string;
-  action?: string;
-  rationale?: string;
-  context?: string;
-  options?: string[];
-};
-
-const defaultApiBase = process.env.NEXT_PUBLIC_FALCO_API_BASE || "/falco-api";
-const storageKey = "falco-web-sessions";
-const activeSessionKey = "falco-web-active-session";
-const initialSession = createSession({ id: "default", title: "默认会话", threadId: "default" });
-const starterPrompts = [
-  "帮我整理当前知识库的重点，并给出下一步行动建议。",
-  "基于已有技能和工具，帮我规划一个可执行的工作流。",
-  "读取当前线程上下文，帮我总结状态并提出后续任务。",
-];
-const responsePreferenceOptions = [
-  { value: "natural", label: "自然" },
-  { value: "concise", label: "简洁" },
-  { value: "professional", label: "专业" },
-  { value: "warm", label: "温和" },
-  { value: "direct", label: "直接" },
-];
-
-function MarkdownMessage({ content }: { content: string }) {
-  return (
-    <div className="message-markdown">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ ...props }) => <a {...props} rel="noreferrer" target="_blank" />,
-        }}
-      >
-        {content}
-      </ReactMarkdown>
-    </div>
-  );
-}
-
-function parseHitlPayload(content: string): HitlPayload | null {
-  const text = content.trim();
-  if (!text.startsWith("{")) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(text) as HitlPayload;
-    if (!parsed || typeof parsed !== "object") {
-      return null;
-    }
-    if (parsed.kind !== "approval" && parsed.kind !== "clarification") {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function renderHitlKindLabel(payload: HitlPayload) {
-  if (payload.kind === "approval") {
-    return "Awaiting Approval";
-  }
-  return payload.clarification_type ? `Need Info · ${payload.clarification_type}` : "Need Info";
-}
-
-function HitlMessage({ payload }: { payload: HitlPayload }) {
-  const options = Array.isArray(payload.options) ? payload.options.filter(Boolean) : [];
-  const body = payload.question?.trim() || payload.rationale?.trim() || "Waiting for user response.";
-
-  return (
-    <div className="hitl-card">
-      <div className="hitl-header">
-        <span className={`hitl-badge ${payload.kind}`}>{renderHitlKindLabel(payload)}</span>
-        {payload.request_id ? <code>{payload.request_id}</code> : null}
-      </div>
-      <div className="hitl-question">{body}</div>
-      {payload.context ? <p className="hitl-context">{payload.context}</p> : null}
-      {payload.action ? <p className="hitl-context">Action: {payload.action}</p> : null}
-      {options.length > 0 ? (
-        <div className="hitl-options">
-          {options.map((option) => (
-            <span className="hitl-option" key={option}>
-              {option}
-            </span>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function createSession(seed?: Partial<ChatSession>): ChatSession {
-  const timestamp = Date.now();
-  const id = seed?.id || `session-${timestamp}`;
-  return {
-    id,
-    title: seed?.title || "新会话",
-    threadId: seed?.threadId || id,
-    responsePreference: seed?.responsePreference || "natural",
-    awaitingResume: seed?.awaitingResume || false,
-    items: seed?.items || [
-      {
-        role: "assistant",
-        content: "Falco workspace 已就绪。你可以直接开始对话，也可以先在右侧验证系统与索引状态。",
-      },
-    ],
-    updatedAt: seed?.updatedAt || timestamp,
-  };
-}
-
-function summarizeSession(items: ChatItem[]) {
-  const lastUser = [...items].reverse().find((item) => item.role === "user" && item.content.trim());
-  if (!lastUser) {
-    return "等待第一条消息";
-  }
-  return lastUser.content.trim();
-}
-
-function buildSessionTitle(message: string) {
-  const trimmed = message.trim();
-  if (!trimmed) {
-    return "新会话";
-  }
-  return trimmed.slice(0, 18) + (trimmed.length > 18 ? "..." : "");
-}
+const DEFAULT_API_BASE = "/falco-api";
 
 export default function HomePage() {
-  const [apiBase, setApiBase] = useState("");
-  const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState(false);
-  const [sessions, setSessions] = useState<ChatSession[]>(() => [initialSession]);
-  const [activeSessionId, setActiveSessionId] = useState("default");
+  const [apiBase] = useState(DEFAULT_API_BASE);
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [mcpCatalog, setMcpCatalog] = useState<McpCatalogResponse | null>(null);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [activeConv, setActiveConv] = useState<ConversationSummary | null>(null);
 
-  const [healthStatus, setHealthStatus] = useState<ConnectionState>("idle");
-  const [healthMessage, setHealthMessage] = useState("等待检查");
-  const [catalogText, setCatalogText] = useState("尚未加载 MCP catalog。");
-  const [catalogPending, setCatalogPending] = useState(false);
+  const [entries, setEntries] = useState<TrajectoryEntry[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextBeforeSeq, setNextBeforeSeq] = useState<number | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
 
-  const messageViewportRef = useRef<HTMLDivElement | null>(null);
-  const hydratedRef = useRef(false);
+  const [viewMode, setViewMode] = useState<"chat" | "trajectory">("chat");
+  const [includeSystem, setIncludeSystem] = useState(true);
+  const [selectedEntry, setSelectedEntry] = useState<TrajectoryEntry | null>(null);
+  const [selectedInFlight, setSelectedInFlight] = useState<InFlightTool | null>(null);
 
-  const activeSession =
-    sessions.find((session) => session.id === activeSessionId) ||
-    sessions[0] ||
-    initialSession;
+  // Live streaming ephemeral buffers
+  const [streamingText, setStreamingText] = useState("");
+  const [streamingThinking, setStreamingThinking] = useState("");
+  const [inFlightTools, setInFlightTools] = useState<InFlightTool[]>([]);
+  const [inputText, setInputText] = useState("");
+  const [clarifyInputs, setClarifyInputs] = useState<Record<string, string>>({});
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
-  const items = activeSession.items;
-  const threadId = activeSession.threadId;
-  const awaitingResume = activeSession.awaitingResume;
-  const canSend = !pending && draft.trim().length > 0;
-  const assistantMessageCount = items.filter((item) => item.role === "assistant").length;
-  const orderedSessions = useMemo(
-    () => [...sessions].sort((a, b) => b.updatedAt - a.updatedAt),
-    [sessions],
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  const refreshSidebar = useCallback(async () => {
+    try {
+      const [h, listRes, mcp] = await Promise.all([
+        fetchHealth(apiBase),
+        listConversations(apiBase),
+        fetchMcpCatalog(apiBase).catch(() => null),
+      ]);
+      setHealth(h);
+      setConversations(listRes.conversations || []);
+      if (mcp) setMcpCatalog(mcp);
+      if (!activeConvId && listRes.conversations.length > 0) {
+        setActiveConvId(listRes.conversations[0].conversation_id);
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    }
+  }, [apiBase, activeConvId]);
+
+  useEffect(() => {
+    void refreshSidebar();
+  }, [refreshSidebar]);
+
+  // Subscribe to server-authoritative Commit-Driven SSE for active conversation
+  useEffect(() => {
+    if (!activeConvId) return;
+    setStreamingText("");
+    setStreamingThinking("");
+    setInFlightTools([]);
+    setSelectedEntry(null);
+    setSelectedInFlight(null);
+    setErrorBanner(null);
+
+    const unsubscribe = subscribeConversationEvents(
+      apiBase,
+      activeConvId,
+      (eventType, data) => {
+        if (eventType === "snapshot") {
+          const conv = data.conversation as ConversationSummary | undefined;
+          const traj = data.trajectory as
+            | { entries?: TrajectoryEntry[]; has_more?: boolean; next_before_seq?: number | null }
+            | undefined;
+          if (conv) setActiveConv(conv);
+          if (traj) {
+            setEntries(traj.entries || []);
+            setHasMore(Boolean(traj.has_more));
+            setNextBeforeSeq(traj.next_before_seq ?? null);
+          }
+          return;
+        }
+
+        if (eventType === "text_delta") {
+          const d = (data.payload as { delta?: string } | undefined)?.delta;
+          if (d) setStreamingText((prev) => prev + d);
+          return;
+        }
+
+        if (eventType === "thinking_delta") {
+          const d = (data.payload as { delta?: string } | undefined)?.delta;
+          if (d) setStreamingThinking((prev) => prev + d);
+          return;
+        }
+
+        if (eventType === "tool_start") {
+          const p = (data.payload as Record<string, unknown>) || {};
+          const tcid = String(p.tool_call_id || "");
+          if (tcid) {
+            setInFlightTools((prev) => [
+              ...prev.filter((x) => x.tool_call_id !== tcid),
+              {
+                tool_call_id: tcid,
+                tool_name: String(p.tool_name || "tool"),
+                turn_id: (data.turn_id as string | null) ?? null,
+                started_at: Date.now(),
+                arguments_preview: p.arguments_preview as Record<string, unknown> | undefined,
+              },
+            ]);
+          }
+          return;
+        }
+
+        if (eventType === "tool_end") {
+          const p = (data.payload as Record<string, unknown>) || {};
+          const tcid = String(p.tool_call_id || "");
+          setInFlightTools((prev) => prev.filter((x) => x.tool_call_id !== tcid));
+          return;
+        }
+
+        if (eventType === "usage_update") {
+          const u = data.payload as ConversationSummary["usage"];
+          setActiveConv((prev) => (prev ? { ...prev, usage: u } : prev));
+          return;
+        }
+
+        if (
+          eventType === "user_entry" ||
+          eventType === "assistant_entry" ||
+          eventType === "tool_result_entry" ||
+          eventType === "system_behavior" ||
+          eventType === "compaction" ||
+          eventType === "wait_created" ||
+          eventType === "wait_resolved"
+        ) {
+          const entry = data.payload as unknown as TrajectoryEntry;
+          if (entry && typeof entry.seq === "number") {
+            setEntries((prev) =>
+              prev.some((e) => e.entry_id === entry.entry_id)
+                ? prev
+                : [...prev, entry].sort((a, b) => a.seq - b.seq)
+            );
+          }
+          if (eventType === "assistant_entry") {
+            setStreamingText("");
+            setStreamingThinking("");
+          }
+          if (eventType === "wait_created" || eventType === "wait_resolved") {
+            void refreshSidebar();
+            // Refresh conversation waits
+            void fetchTrajectory(apiBase, activeConvId, { limit: 1 }).catch(() => null);
+            void import("../lib/api").then(({ getConversation }) =>
+              getConversation(apiBase, activeConvId)
+                .then((c) => setActiveConv(c))
+                .catch(() => null)
+            );
+          }
+          return;
+        }
+
+        if (eventType === "turn_done" || eventType === "turn_cancelled") {
+          setStreamingText("");
+          setStreamingThinking("");
+          setInFlightTools([]);
+          void refreshSidebar();
+          void import("../lib/api").then(({ getConversation }) =>
+            getConversation(apiBase, activeConvId)
+              .then((c) => setActiveConv(c))
+              .catch(() => null)
+          );
+          return;
+        }
+
+        if (eventType === "error") {
+          const p = (data.payload as { error_code?: string; message?: string }) || {};
+          setErrorBanner(`${p.error_code || "ERROR"}: ${p.message || "Unknown runtime error"}`);
+          setStreamingText("");
+          setStreamingThinking("");
+          setInFlightTools([]);
+        }
+      },
+      (err) => setErrorBanner(err.message)
+    );
+
+    return unsubscribe;
+  }, [apiBase, activeConvId, refreshSidebar]);
+
+  useEffect(() => {
+    if (viewMode === "chat") {
+      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [entries.length, streamingText, viewMode]);
+
+  async function handleNewConversation() {
+    try {
+      const conv = await createConversation(apiBase, "新会话");
+      setConversations((prev) => [conv, ...prev]);
+      setActiveConvId(conv.conversation_id);
+      setActiveConv(conv);
+      setEntries([]);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleDeleteConversation(cid: string) {
+    try {
+      await deleteConversation(apiBase, cid);
+      const remaining = conversations.filter((c) => c.conversation_id !== cid);
+      setConversations(remaining);
+      if (activeConvId === cid) {
+        setActiveConvId(remaining[0]?.conversation_id ?? null);
+        setActiveConv(null);
+        setEntries([]);
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleLoadOlder() {
+    if (!activeConvId || nextBeforeSeq == null || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const page = await fetchTrajectory(apiBase, activeConvId, {
+        beforeSeq: nextBeforeSeq,
+        limit: 50,
+        includeSystem: true,
+      });
+      setEntries((prev) => {
+        const ids = new Set(prev.map((e) => e.entry_id));
+        const prepended = page.entries.filter((e) => !ids.has(e.entry_id));
+        return [...prepended, ...prev].sort((a, b) => a.seq - b.seq);
+      });
+      setHasMore(page.has_more);
+      setNextBeforeSeq(page.next_before_seq);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  async function handleSubmit(mode: "steer" | "follow_up") {
+    const text = inputText.trim();
+    if (!text) return;
+    setErrorBanner(null);
+
+    let targetId = activeConvId;
+    if (!targetId) {
+      const created = await createConversation(apiBase, text.slice(0, 40));
+      setConversations((prev) => [created, ...prev]);
+      setActiveConvId(created.conversation_id);
+      setActiveConv(created);
+      targetId = created.conversation_id;
+    }
+
+    setInputText("");
+    try {
+      await submitMessage(apiBase, targetId, {
+        content: text,
+        whenBusy: mode,
+      });
+      setActiveConv((prev) => (prev ? { ...prev, status: "running" } : prev));
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleResolveWait(
+    wait: WaitRecord,
+    decision: "approve" | "deny" | "answer",
+    sessionGrant = false
+  ) {
+    if (!activeConvId) return;
+    try {
+      await resolveWait(apiBase, activeConvId, wait.wait_id, {
+        decision,
+        sessionGrant,
+        answer: decision === "answer" ? clarifyInputs[wait.wait_id] || "" : undefined,
+      });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // Metrics computation for top live bar
+  const usageTotal = activeConv?.usage?.total;
+  const totalTokens = usageTotal
+    ? usageTotal.input_uncached + usageTotal.input_cache_read + usageTotal.input_cache_write + usageTotal.output_tokens
+    : 0;
+  const kvHitPct = ((activeConv?.usage?.kv_cache_hit_ratio ?? 0) * 100).toFixed(1);
+  const ctxTokens = activeConv?.usage?.last_context_tokens ?? 0;
+  const blockingLimit = health?.compaction_thresholds?.blocking_tokens ?? 36000;
+  const watermarkPct = Math.min(100, Math.round((ctxTokens / Math.max(1, blockingLimit)) * 100));
+  const isBusy = activeConv?.status === "running";
+  const pendingWaits = activeConv?.pending_waits || [];
+
+  const chatEntries = useMemo(
+    () => entries.filter((e) => e.kind === "user" || e.kind === "assistant" || e.kind === "tool_result"),
+    [entries]
   );
 
-  useEffect(() => {
-    if (!messageViewportRef.current) {
-      return;
-    }
-    messageViewportRef.current.scrollTop = messageViewportRef.current.scrollHeight;
-  }, [items, activeSessionId]);
-
-  useEffect(() => {
-    setApiBase(defaultApiBase);
-  }, []);
-
-  useEffect(() => {
-    try {
-      const rawSessions = window.localStorage.getItem(storageKey);
-      const rawActive = window.localStorage.getItem(activeSessionKey);
-      if (!rawSessions) {
-        hydratedRef.current = true;
-        return;
-      }
-
-      const parsed = JSON.parse(rawSessions) as ChatSession[];
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        hydratedRef.current = true;
-        return;
-      }
-
-      const normalized = parsed.map((session) =>
-        createSession({
-          ...session,
-          items: Array.isArray(session.items) && session.items.length > 0 ? session.items : undefined,
-        }),
-      );
-      setSessions(normalized);
-      setActiveSessionId(rawActive && normalized.some((session) => session.id === rawActive) ? rawActive : normalized[0].id);
-    } catch {
-      // Ignore broken local storage data and fall back to defaults.
-    } finally {
-      hydratedRef.current = true;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!hydratedRef.current) {
-      return;
-    }
-    window.localStorage.setItem(storageKey, JSON.stringify(sessions));
-    window.localStorage.setItem(activeSessionKey, activeSessionId);
-  }, [sessions, activeSessionId]);
-
-  useEffect(() => {
-    if (!apiBase.trim()) {
-      return;
-    }
-    void refreshSystemState();
-  }, [apiBase]);
-
-  function updateActiveSession(updater: (session: ChatSession) => ChatSession) {
-    setSessions((prev) =>
-      prev.map((session) => (session.id === activeSession.id ? updater(session) : session)),
-    );
-  }
-
-  function handleCreateSession() {
-    const session = createSession({ title: "新会话" });
-    setSessions((prev) => [session, ...prev]);
-    setActiveSessionId(session.id);
-    setDraft("");
-  }
-
-  function handleDeleteSession(sessionId: string) {
-    setSessions((prev) => {
-      if (prev.length === 1) {
-        const replacement = createSession({ title: "新会话" });
-        setActiveSessionId(replacement.id);
-        return [replacement];
-      }
-      const next = prev.filter((session) => session.id !== sessionId);
-      if (sessionId === activeSessionId) {
-        setActiveSessionId(next[0].id);
-      }
-      return next;
-    });
-  }
-
-  async function refreshSystemState() {
-    setHealthStatus("checking");
-    setHealthMessage("正在连接服务...");
-    setCatalogPending(true);
-
-    try {
-      const [health, catalog] = await Promise.all([
-        fetchHealth({ apiBase }),
-        fetchMCPCatalog({ apiBase }),
-      ]);
-      setHealthStatus("online");
-      setHealthMessage(`${health.service} · ${health.status}`);
-      setCatalogText(catalog.result || "MCP registry 返回为空。");
-    } catch (error) {
-      const text = error instanceof Error ? error.message : "Unknown error";
-      setHealthStatus("offline");
-      setHealthMessage(`连接失败 · ${text}`);
-      setCatalogText("无法读取 MCP catalog。请确认后端服务已经启动。");
-    } finally {
-      setCatalogPending(false);
-    }
-  }
-
-  async function handleSend() {
-    const message = draft.trim();
-    if (!message || pending) {
-      return;
-    }
-
-    const nextTitle = activeSession.items.length <= 1 ? buildSessionTitle(message) : activeSession.title;
-
-    setDraft("");
-    setPending(true);
-    updateActiveSession((session) => ({
-      ...session,
-      title: nextTitle,
-      updatedAt: Date.now(),
-      items: [...session.items, { role: "user", content: message }, { role: "assistant", content: "" }],
-    }));
-
-    try {
-      await streamChat({
-        apiBase,
-        threadId,
-        message,
-        userResponsePreference: activeSession.responsePreference,
-        resume: awaitingResume,
-        callbacks: {
-          onDelta: (delta) => {
-            setSessions((prev) =>
-              prev.map((session) => {
-                if (session.id !== activeSession.id) {
-                  return session;
-                }
-                const next = [...session.items];
-                const last = next[next.length - 1];
-                if (!last || last.role !== "assistant") {
-                  return session;
-                }
-                next[next.length - 1] = { role: "assistant", content: `${last.content}${delta}` };
-                return { ...session, items: next, updatedAt: Date.now() };
-              }),
-            );
-          },
-          onDone: (answer) => {
-            const hitlPayload = parseHitlPayload(answer || "");
-            setSessions((prev) =>
-              prev.map((session) => {
-                if (session.id !== activeSession.id) {
-                  return session;
-                }
-                const next = [...session.items];
-                const last = next[next.length - 1];
-                if (!last || last.role !== "assistant") {
-                  return session;
-                }
-                next[next.length - 1] = { role: "assistant", content: answer || "Falco 没有返回内容。" };
-                return {
-                  ...session,
-                  items: next,
-                  awaitingResume: Boolean(hitlPayload),
-                  updatedAt: Date.now(),
-                };
-              }),
-            );
-          },
-        },
-      });
-    } catch (error) {
-      const text = error instanceof Error ? error.message : "Unknown error";
-      setSessions((prev) =>
-        prev.map((session) => {
-          if (session.id !== activeSession.id) {
-            return session;
-          }
-          const next = [...session.items];
-          const last = next[next.length - 1];
-          if (last?.role === "assistant" && last.content === "") {
-            next[next.length - 1] = { role: "assistant", content: `请求失败：${text}` };
-          } else {
-            next.push({ role: "assistant", content: `请求失败：${text}` });
-          }
-          return { ...session, items: next, awaitingResume: false, updatedAt: Date.now() };
-        }),
-      );
-    } finally {
-      setPending(false);
-    }
-  }
-
   return (
-    <main className="workspace-shell">
-      <div className="ambient ambient-one" />
-      <div className="ambient ambient-two" />
+    <div className="workspace-shell">
+      {/* Left Sidebar: Server-authoritative Conversations */}
+      <aside className="sidebar">
+        <div className="sidebar-header">
+          <div className="brand">
+            <span className="brand-dot" />
+            <span>Falco v2</span>
+          </div>
+          <button type="button" className="btn-primary-sm" onClick={() => void handleNewConversation()}>
+            + 新会话
+          </button>
+        </div>
 
-      <section className="workspace-grid">
-        <aside className="panel panel-left">
-          <div className="queue-header">
-            <div>
-              <p className="eyebrow">Chat Queue</p>
-              <h2>会话队列</h2>
+        <div className="conv-list">
+          {conversations.map((c) => (
+            <div
+              key={c.conversation_id}
+              className={`conv-item ${c.conversation_id === activeConvId ? "active" : ""}`}
+              onClick={() => setActiveConvId(c.conversation_id)}
+            >
+              <div className="conv-title">{c.title || c.conversation_id.slice(0, 14)}</div>
+              <div className="conv-meta">
+                <span className={`status-dot status-${c.status}`} />
+                <span>{c.status}</span>
+                <button
+                  type="button"
+                  className="conv-del"
+                  title="删除会话"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleDeleteConversation(c.conversation_id);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
             </div>
-            <button className="ghost-button" onClick={handleCreateSession} type="button">
-              新建会话
+          ))}
+        </div>
+
+        <div className="sidebar-footer">
+          <div className="sidebar-stat">
+            <span>Model</span>
+            <code>{health?.model || "—"}</code>
+          </div>
+          <div className="sidebar-stat">
+            <span>MCP Servers</span>
+            <span>{mcpCatalog?.servers?.length ?? 0}</span>
+          </div>
+          <button
+            type="button"
+            className="btn-small full-w"
+            onClick={() => void reloadMcp(apiBase).then(() => refreshSidebar())}
+          >
+            热重载 MCP
+          </button>
+        </div>
+      </aside>
+
+      {/* Center Main Workbench */}
+      <main className="main-area">
+        {/* Top Live Metrics Bar */}
+        <header className="metrics-bar">
+          <div className="view-tabs">
+            <button
+              type="button"
+              className={`tab-btn ${viewMode === "chat" ? "active" : ""}`}
+              onClick={() => setViewMode("chat")}
+            >
+              Chat 对话
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${viewMode === "trajectory" ? "active" : ""}`}
+              onClick={() => setViewMode("trajectory")}
+            >
+              Trajectory & System DevTools
             </button>
           </div>
 
-          <div className="queue-summary">
-            <article className="stat-card">
-              <span>Sessions</span>
-              <strong>{String(sessions.length).padStart(2, "0")}</strong>
-            </article>
-            <article className="stat-card">
-              <span>Messages</span>
-              <strong>{String(items.length).padStart(2, "0")}</strong>
-            </article>
+          <div className="metrics-chips">
+            <div className="metric-chip">
+              <span className="metric-label">Tokens</span>
+              <strong>{totalTokens.toLocaleString()}</strong>
+            </div>
+            <div className="metric-chip">
+              <span className="metric-label">KV Cache</span>
+              <strong className="accent-green">{kvHitPct}%</strong>
+            </div>
+            <div className="metric-chip watermark-chip">
+              <span className="metric-label">Context {watermarkPct}%</span>
+              <div className="watermark-bar">
+                <div className="watermark-fill" style={{ width: `${watermarkPct}%` }} />
+              </div>
+            </div>
+            <div className="metric-chip">
+              <span className="metric-label">Sandbox</span>
+              <code>{activeConv?.sandbox_mode || health?.sandbox_mode || "auto"}</code>
+            </div>
+            <div className="metric-chip">
+              <span className="metric-label">Active Tools</span>
+              <strong>{activeConv?.agent?.active_tools?.length ?? 0}</strong>
+            </div>
+            {activeConvId && (
+              <button
+                type="button"
+                className="btn-small"
+                onClick={() => void triggerCompact(apiBase, activeConvId)}
+              >
+                /compact
+              </button>
+            )}
           </div>
+        </header>
 
-          <section className="session-list">
-            {orderedSessions.map((session) => {
-              const active = session.id === activeSessionId;
-              return (
-                <article
-                  className={`session-card ${active ? "active" : ""}`}
-                  key={session.id}
-                  onClick={() => setActiveSessionId(session.id)}
-                >
-                  <div className="session-card-top">
-                    <div>
-                      <h3>{session.title}</h3>
-                      <p>{session.threadId}</p>
-                    </div>
-                    <button
-                      className="session-delete"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleDeleteSession(session.id);
-                      }}
-                      type="button"
-                    >
-                      删除
-                    </button>
+        {errorBanner && (
+          <div className="error-banner">
+            <span>{errorBanner}</span>
+            <button type="button" className="icon-btn" onClick={() => setErrorBanner(null)}>
+              ×
+            </button>
+          </div>
+        )}
+
+        <div className="workbench-body">
+          {viewMode === "chat" ? (
+            <section className="chat-pane">
+              <div className="chat-messages">
+                {chatEntries.map((e) => {
+                  if (e.kind === "user") {
+                    return (
+                      <div key={e.entry_id} className="msg-bubble msg-user">
+                        <div className="msg-role">
+                          User {e.payload.mode === "steer" ? "(Steer)" : ""}
+                        </div>
+                        <div className="msg-text">{String(e.payload.content || "")}</div>
+                      </div>
+                    );
+                  }
+                  if (e.kind === "assistant") {
+                    const thinking = String(e.payload.thinking || "");
+                    const content = String(e.payload.content || "");
+                    const tcs = (e.payload.tool_calls as Array<{ call_id: string; name: string }>) || [];
+                    return (
+                      <div key={e.entry_id} className="msg-bubble msg-assistant">
+                        <div className="msg-role">
+                          <span>Falco</span>
+                          <button
+                            type="button"
+                            className="link-inspect"
+                            onClick={() => {
+                              setSelectedInFlight(null);
+                              setSelectedEntry(e);
+                            }}
+                          >
+                            #{e.seq} 检视
+                          </button>
+                        </div>
+                        {thinking && (
+                          <details className="thinking-box">
+                            <summary>思考过程 (Thinking)</summary>
+                            <pre>{thinking}</pre>
+                          </details>
+                        )}
+                        {tcs.length > 0 && (
+                          <div className="tool-chip-row">
+                            {tcs.map((tc) => (
+                              <span key={tc.call_id} className="tool-chip">
+                                ⚙ {tc.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {content && (
+                          <div className="markdown-body">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+                  if (e.kind === "tool_result") {
+                    const isErr = Boolean(e.payload.is_error);
+                    return (
+                      <button
+                        key={e.entry_id}
+                        type="button"
+                        className={`tool-result-chip ${isErr ? "err" : ""}`}
+                        onClick={() => {
+                          setSelectedInFlight(null);
+                          setSelectedEntry(e);
+                        }}
+                      >
+                        <span>{isErr ? "✕" : "✓"}</span>
+                        <strong>{String(e.payload.tool_name || "tool")}</strong>
+                        {typeof e.meta?.duration_ms === "number" && (
+                          <span className="muted">{e.meta.duration_ms.toFixed(0)}ms</span>
+                        )}
+                        {Boolean(e.payload.blob_ref) && (
+                          <code>$ref:{String(e.payload.blob_ref)}</code>
+                        )}
+                      </button>
+                    );
+                  }
+                  return null;
+                })}
+
+                {/* Live streaming tokens & in-flight tools */}
+                {(streamingThinking || streamingText || inFlightTools.length > 0) && (
+                  <div className="msg-bubble msg-assistant streaming">
+                    <div className="msg-role">Falco (Streaming...)</div>
+                    {streamingThinking && (
+                      <details className="thinking-box" open>
+                        <summary>思考中...</summary>
+                        <pre>{streamingThinking}</pre>
+                      </details>
+                    )}
+                    {inFlightTools.length > 0 && (
+                      <div className="tool-chip-row">
+                        {inFlightTools.map((t) => (
+                          <button
+                            key={t.tool_call_id}
+                            type="button"
+                            className="tool-chip running"
+                            onClick={() => {
+                              setSelectedEntry(null);
+                              setSelectedInFlight(t);
+                            }}
+                          >
+                            <span className="pulse-dot" />
+                            {t.tool_name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {streamingText && (
+                      <div className="markdown-body">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingText}</ReactMarkdown>
+                      </div>
+                    )}
                   </div>
-                  <span>{summarizeSession(session.items)}</span>
-                </article>
-              );
-            })}
-          </section>
-        </aside>
+                )}
 
-        <section className="panel panel-main">
-          <header className="chat-toolbar">
-            <div>
-              <p className="eyebrow">Conversation</p>
-              <h2>Agent Console</h2>
-            </div>
+                {/* Native Durable Wait HITL Cards */}
+                {pendingWaits.map((w) => {
+                  const allowGrant = Boolean(w.payload?.allow_session_grant);
+                  const options = Array.isArray(w.payload?.options)
+                    ? (w.payload.options as string[])
+                    : [];
+                  return (
+                    <div key={w.wait_id} className="hitl-card">
+                      <div className="hitl-header">
+                        <span className="badge badge-wait">{w.kind.toUpperCase()}</span>
+                        <strong>{String(w.payload?.tool_name || "")}</strong>
+                      </div>
+                      <p className="hitl-question">{String(w.payload?.question || "")}</p>
+                      {w.kind === "clarification" ? (
+                        <div className="hitl-clarify">
+                          {options.length > 0 && (
+                            <div className="option-row">
+                              {options.map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  className="btn-small"
+                                  onClick={() => {
+                                    setClarifyInputs((p) => ({ ...p, [w.wait_id]: opt }));
+                                  }}
+                                >
+                                  {opt}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <div className="clarify-input-row">
+                            <input
+                              type="text"
+                              value={clarifyInputs[w.wait_id] || ""}
+                              onChange={(e) =>
+                                setClarifyInputs((p) => ({ ...p, [w.wait_id]: e.target.value }))
+                              }
+                              placeholder="输入澄清回答..."
+                            />
+                            <button
+                              type="button"
+                              className="btn-primary-sm"
+                              onClick={() => void handleResolveWait(w, "answer")}
+                            >
+                              提交回答
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="hitl-actions">
+                          <button
+                            type="button"
+                            className="btn-approve"
+                            onClick={() => void handleResolveWait(w, "approve", false)}
+                          >
+                            批准本次
+                          </button>
+                          {allowGrant && (
+                            <button
+                              type="button"
+                              className="btn-grant"
+                              onClick={() => void handleResolveWait(w, "approve", true)}
+                            >
+                              本会话同类放行
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn-deny"
+                            onClick={() => void handleResolveWait(w, "deny", false)}
+                          >
+                            拒绝
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                <div ref={chatEndRef} />
+              </div>
 
-            <div className="toolbar-fields">
-              <label>
-                <span>API Base</span>
-                <input value={apiBase} onChange={(event) => setApiBase(event.target.value)} placeholder="/falco-api" />
-              </label>
-              <label>
-                <span>Thread ID</span>
-                <input
-                  value={threadId}
-                  onChange={(event) =>
-                    updateActiveSession((session) => ({ ...session, threadId: event.target.value, updatedAt: Date.now() }))
-                  }
-                  placeholder="default"
-                />
-              </label>
-              <label>
-                <span>回复风格</span>
-                <select
-                  value={activeSession.responsePreference}
-                  onChange={(event) =>
-                    updateActiveSession((session) => ({
-                      ...session,
-                      responsePreference: event.target.value,
-                      updatedAt: Date.now(),
-                    }))
-                  }
-                >
-                  {responsePreferenceOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button className="ghost-button" onClick={() => void refreshSystemState()} type="button">
-                刷新状态
-              </button>
-            </div>
-          </header>
-
-          <div className="prompt-strip">
-            {starterPrompts.map((prompt) => (
-              <button className="prompt-chip" key={prompt} onClick={() => setDraft(prompt)} type="button">
-                {prompt}
-              </button>
-            ))}
-          </div>
-
-          <section className="messages-panel" ref={messageViewportRef}>
-            {items.map((item, index) => (
-              <article className={`message-card ${item.role}`} key={`${item.role}-${index}`}>
-                <div className="message-meta">
-                  <span>{item.role === "user" ? "Operator" : "Falco"}</span>
-                </div>
-                <div className="message-content">
-                  {item.role === "assistant" ? (() => {
-                    const hitlPayload = parseHitlPayload(item.content || "");
-                    if (hitlPayload) {
-                      return <HitlMessage payload={hitlPayload} />;
+              {/* Composer with Steer / Follow-up / Abort */}
+              <div className="composer">
+                <textarea
+                  rows={2}
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSubmit(isBusy ? "steer" : "follow_up");
                     }
-                    return <MarkdownMessage content={item.content || "..."} />;
-                  })() : (
-                    item.content || ""
+                  }}
+                  placeholder={
+                    isBusy
+                      ? "运行中：输入纠偏指令 (Steer) 或排队追加任务 (Follow-up)..."
+                      : "向 Falco 发送指令（Enter 发送，Shift+Enter 换行）..."
+                  }
+                />
+                <div className="composer-actions">
+                  {isBusy ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-grant"
+                        onClick={() => void handleSubmit("steer")}
+                      >
+                        Steer 纠偏
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-small"
+                        onClick={() => void handleSubmit("follow_up")}
+                      >
+                        Follow-up 排队
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-deny"
+                        onClick={() => activeConvId && void triggerAbort(apiBase, activeConvId)}
+                      >
+                        Abort 中止
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-primary-sm"
+                      onClick={() => void handleSubmit("follow_up")}
+                    >
+                      发送
+                    </button>
                   )}
                 </div>
-              </article>
-            ))}
-          </section>
-
-          <section className="composer-panel">
-            <textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-                  event.preventDefault();
-                  void handleSend();
-                }
+              </div>
+            </section>
+          ) : (
+            <TrajectoryView
+              entries={entries}
+              inFlightTools={inFlightTools}
+              hasMore={hasMore}
+              loadingOlder={loadingOlder}
+              includeSystem={includeSystem}
+              selectedEntryId={selectedEntry?.entry_id ?? null}
+              onToggleSystem={setIncludeSystem}
+              onLoadOlder={() => void handleLoadOlder()}
+              onSelectEntry={(e) => {
+                setSelectedInFlight(null);
+                setSelectedEntry(e);
               }}
-              placeholder="输入你的任务、问题或调度目标。按 Ctrl/Cmd + Enter 发送。"
+              onSelectInFlight={(t) => {
+                setSelectedEntry(null);
+                setSelectedInFlight(t);
+              }}
             />
-            <div className="composer-footer">
-              <span>当前线程：{threadId}</span>
-              <button disabled={!canSend} onClick={() => void handleSend()} type="button">
-                {pending ? "处理中..." : "发送到 Falco"}
-              </button>
-            </div>
-          </section>
-        </section>
+          )}
 
-        <aside className="panel panel-right">
-          <section className="status-card">
-            <div className="status-heading">
-              <div>
-                <p className="eyebrow">System</p>
-                <h2>Service Status</h2>
-              </div>
-              <span className={`status-pill ${healthStatus}`}>{healthStatus}</span>
-            </div>
-            <p className="status-line">{healthMessage}</p>
-          </section>
-
-          <section className="tool-card">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">Registry</p>
-                <h2>MCP Catalog</h2>
-              </div>
-              <button className="ghost-button" onClick={() => void refreshSystemState()} type="button">
-                {catalogPending ? "加载中..." : "重新加载"}
-              </button>
-            </div>
-            <pre className="result-block catalog-block">{catalogText}</pre>
-          </section>
-        </aside>
-      </section>
-    </main>
+          {/* Right Record Inspector Drawer */}
+          {(viewMode === "trajectory" || selectedEntry || selectedInFlight) && (
+            <RecordInspector
+              apiBase={apiBase}
+              entry={selectedEntry}
+              inFlightTool={selectedInFlight}
+              onClose={() => {
+                setSelectedEntry(null);
+                setSelectedInFlight(null);
+              }}
+            />
+          )}
+        </div>
+      </main>
+    </div>
   );
 }

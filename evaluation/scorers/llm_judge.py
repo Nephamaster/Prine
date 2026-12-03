@@ -5,31 +5,54 @@ import os
 
 from evaluation.case_loader import EvalCase
 from evaluation.scorers.base import ScoreResult
+from harness.kernel.model_gateway import AsyncOpenAIGateway, ModelGateway
 
 
-def score_with_llm_judge(case: EvalCase, answer: str, *, model: str = "gpt-4o-mini", base_url: str | None = None) -> ScoreResult:
+async def score_with_llm_judge(
+    case: EvalCase,
+    answer: str,
+    *,
+    model: str = "gpt-4o-mini",
+    base_url: str = "https://api.openai.com/v1",
+    api_key_env: str = "LLM_API_KEY",
+    gateway: ModelGateway | None = None,
+) -> ScoreResult:
     if not case.rubric.get("judge_dimensions"):
         return ScoreResult(name="llm_judge", score=1.0, details={"skipped": True})
-    api_key = os.getenv("LLM_API_KEY", "")
-    if not api_key:
-        return ScoreResult(name="llm_judge", score=1.0, details={"skipped": True, "reason": "LLM_API_KEY is not set"})
 
-    from langchain_openai import ChatOpenAI
+    if gateway is None:
+        api_key = os.getenv(api_key_env, "")
+        if not api_key:
+            return ScoreResult(
+                name="llm_judge",
+                score=1.0,
+                details={"skipped": True, "reason": f"{api_key_env} is not set"},
+            )
+        gateway = AsyncOpenAIGateway(base_url=base_url, api_key=api_key, temperature=0.0)
 
     prompt = {
         "case_id": case.id,
         "input": case.input,
         "answer": answer,
         "rubric": case.rubric,
-        "instruction": "Return JSON only: {\"score\": 0.0-1.0, \"passed\": boolean, \"reason\": string}.",
+        "instruction": 'Return JSON only: {"score": 0.0-1.0, "passed": boolean, "reason": string}.',
     }
-    llm = ChatOpenAI(model=model, api_key=api_key, base_url=base_url, temperature=0)
-    response = llm.invoke(json.dumps(prompt, ensure_ascii=False))
-    text = str(response.content or "").strip()
     try:
-        payload = json.loads(text)
-    except json.JSONDecodeError:
-        return ScoreResult(name="llm_judge", score=0.0, passed=False, details={"error": "judge returned non-json", "raw": text[:500]})
+        payload = await gateway.complete_json(
+            model=model,
+            messages=[
+                {"role": "system", "content": "You are a strict evaluation judge. Return JSON only."},
+                {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
+            ],
+        )
+    except Exception as exc:
+        return ScoreResult(
+            name="llm_judge",
+            score=0.0,
+            passed=False,
+            details={"error": f"{exc.__class__.__name__}: {exc}"},
+        )
+
     score = float(payload.get("score", 0.0))
     return ScoreResult(
         name="llm_judge",

@@ -1,14 +1,14 @@
-config_version: 2
+config_version: 3
 
 model:
   id: qwen3-32b
   # id: MiniMax-M2.7
   base_url: http://127.0.0.1:9999/v1
   # base_url: https://api.minimaxi.com/v1
-
-secrets:
-  llm_api_key_env: LLM_API_KEY
-  rag_milvus_token_env: FALCO_RAG_MILVUS_TOKEN
+  api_key_env: LLM_API_KEY
+  context_window_tokens: 128000
+  temperature: 0.0
+  request_timeout_s: 120
 
 workspace:
   root: .
@@ -21,14 +21,46 @@ workspace:
   deliverables_root: ./workspace/deliverables
   thread_scoped_directories: true
 
-agent:
-  max_context_messages: 12
-  max_tool_steps: 20
-  max_subagents: 6
-  subagent_max_steps: 10
-  soul_path: ./soul.md
+runtime:
+  data_dir: ./.falco
+  max_turn_tool_steps: 20
+  max_request_bytes: 2097152
+  tool_output_inline_chars: 8000
+  watchdog:
+    ttft_timeout_s: 120
+    stream_idle_timeout_s: 45
+    max_identical_error_repeats: 3
+  compaction:
+    enabled: true
+    background_tokens: 24000
+    blocking_tokens: 36000
+    keep_recent_entries: 12
+  subagents:
+    max_concurrent: 3
+    max_steps: 10
+    timeout_s: 180
 
-controls:
+governance:
+  approval_mode: policy
+  bash_enabled: true
+  bash_timeout_s: 60
+  sandbox:
+    driver: auto
+    network: none
+    allow_unsandboxed_fallback: false
+  bash_readonly_allowlist:
+    - ls
+    - pwd
+    - cat
+    - head
+    - tail
+    - wc
+    - find
+    - grep
+    - rg
+    - git status
+    - git diff
+    - git log
   tool_read_max_tokens: 100000
   tool_write_max_tokens: 200000
   tool_search_file_max_bytes: 1000000
@@ -57,6 +89,35 @@ controls:
     - .p12
     - .pfx
 
+agent:
+  soul_path: ./soul.md
+  default_response_style: natural
+
+memory:
+  enabled: true
+  model: ""
+  base_url: ""
+  api_key_env: ""
+  embedding_model: ""
+  embedding_base_url: ""
+  embedding_api_key_env: ""
+  volatile_profile_max_tokens: 300
+  daily_half_life_days: 30
+  daily_lookback_days: 180
+  reflection_min_confidence: 0.65
+
+skills:
+  public_root: ./skills
+  user_roots:
+    - ./.falco/skills
+
+mcp:
+  enabled: true
+  config_path: ./.falco/mcp.json
+  tool_prefix: true
+  default_deferred: true
+  pin_schemas: true
+
 service:
   cors_origins:
     - http://127.0.0.1:1357
@@ -65,47 +126,17 @@ service:
   cors_origin_regexes:
     - ^http://10\.108\.18\.\d+:1357$
 
-memory:
-  root: ./.falco/memory
-  recent_rounds: 10
-  key_rounds: 10
-  importance_threshold: 7
-  max_rounds: 30
-  context_soft_limit_tokens: 8192
-  context_max_tokens: 10000
-  silent_turn_cooldown_rounds: 4
-  daily_half_life_days: 30
-  daily_lookback_days: 180
-  daily_retrieval_items: 8
-  evergreen_retrieval_items: 5
-
-skills:
-  public_root: ./skills
-  user_roots:
-    - ./.falco/skills
-
-rag:
-  enabled: true
-  milvus_uri: /mnt/disk4t/heyuxuan/study/Falco/.falco/milvus/falco_rag.db
-  collection: falco_knowledge
-  embedding_model: bge-m3
-  base_url: http://0.0.0.0:1111/v1/
-  api_key: EMPTY
-  retrieval_mode: dense
-  hybrid_dense_weight: 0.7
-  hybrid_sparse_weight: 0.3
-  top_k: 5
-  fetch_k: 18
-  rerank_enabled: true
-  rerank_top_n: 18
-  reranker_model: cross-encoder/ms-marco-MiniLM-L-6-v2
-  query_planning_enabled: true
-  max_sub_queries: 3
-  max_keywords: 8
-  index_chunk_size: 900
-  index_chunk_overlap: 120
-
-mcp:
-  enabled: true
-  config_path: ./.falco/mcp.json
-  tool_prefix: true
+profiles:
+  default: {}
+  readonly:
+    governance:
+      approval_mode: always
+      bash_enabled: false
+  headless:
+    governance:
+      approval_mode: auto_workspace
+  eval:
+    memory:
+      enabled: false
+    mcp:
+      enabled: false

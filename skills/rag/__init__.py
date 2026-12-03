@@ -1,1 +1,0 @@
-# Public RAG skill package.

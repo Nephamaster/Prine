@@ -1,11 +1,12 @@
-"""Falco personal assistant MVP."""
+"""Falco v2 (Prine) Agent Runtime."""
 
-__all__ = ["FalcoOrchestrator"]
+from .app import assemble_harness
+from .config.settings import FalcoSettings
+from .kernel.harness import BusyConversationError, FalcoHarness
 
-
-def __getattr__(name: str):
-    if name == "FalcoOrchestrator":
-        from harness.agents.secretary.wake import FalcoOrchestrator
-
-        return FalcoOrchestrator
-    raise AttributeError(name)
+__all__ = [
+    "BusyConversationError",
+    "FalcoHarness",
+    "FalcoSettings",
+    "assemble_harness",
+]

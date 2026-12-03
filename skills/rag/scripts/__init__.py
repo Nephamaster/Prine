@@ -1,1 +1,0 @@
-# RAG skill scripts package.
