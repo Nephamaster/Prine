@@ -28,13 +28,48 @@ def _resolve_path(raw: str | Path, base_dir: Path) -> Path:
     return path
 
 
+ModelApiFormat = Literal["auto", "openai_responses", "openai_compatible", "anthropic"]
+
+_API_FORMAT_ALIASES: dict[str, ModelApiFormat] = {
+    "auto": "auto",
+    "openai": "openai_responses",
+    "responses": "openai_responses",
+    "openai_responses": "openai_responses",
+    "openai-responses": "openai_responses",
+    "chat": "openai_compatible",
+    "chat_completions": "openai_compatible",
+    "openai_chat": "openai_compatible",
+    "openai_compatible": "openai_compatible",
+    "openai-compatible": "openai_compatible",
+    "anthropic": "anthropic",
+    "anthropic_messages": "anthropic",
+    "anthropic-messages": "anthropic",
+    "claude": "anthropic",
+}
+
+
+def normalize_model_api(raw_api: str | None) -> ModelApiFormat:
+    key = (raw_api or "auto").strip().lower()
+    if key not in _API_FORMAT_ALIASES:
+        raise ValueError(
+            f"Unsupported model.api='{raw_api}'. "
+            "Use one of: auto | openai_responses | openai_compatible | anthropic"
+        )
+    return _API_FORMAT_ALIASES[key]
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     id: str = "MiniMax-M2.7"
+    api: ModelApiFormat = "auto"
     base_url: str = "https://api.minimaxi.com/v1"
     api_key_env: str = "LLM_API_KEY"
     context_window_tokens: int = 128_000
-    temperature: float = 0.0
+    max_output_tokens: int | None = None
+    temperature: float | None = 0.0
+    reasoning_effort: str | None = None
+    reasoning_summary: str | None = "auto"
+    anthropic_version: str = "2023-06-01"
     request_timeout_s: float = 120.0
 
     def resolve_api_key(self) -> str:
@@ -184,6 +219,7 @@ class AgentConfig:
 class MemoryConfig:
     enabled: bool = True
     model: str = ""
+    api: str = ""
     base_url: str = ""
     api_key_env: str = ""
     embedding_model: str = ""
@@ -257,12 +293,21 @@ class FalcoSettings:
         merged = _deep_merge(raw, profile_override)
 
         model_raw = merged.get("model") or {}
+        raw_temp = model_raw.get("temperature", 0.0)
+        raw_max_out = model_raw.get("max_output_tokens")
+        raw_effort = model_raw.get("reasoning_effort")
+        raw_summary = model_raw.get("reasoning_summary", "auto")
         model = ModelConfig(
             id=str(model_raw.get("id", "MiniMax-M2.7")),
+            api=normalize_model_api(model_raw.get("api", "auto")),
             base_url=str(model_raw.get("base_url", "https://api.minimaxi.com/v1")),
             api_key_env=str(model_raw.get("api_key_env", "LLM_API_KEY")),
             context_window_tokens=int(model_raw.get("context_window_tokens", 128_000)),
-            temperature=float(model_raw.get("temperature", 0.0)),
+            max_output_tokens=int(raw_max_out) if raw_max_out is not None else None,
+            temperature=float(raw_temp) if raw_temp is not None else None,
+            reasoning_effort=str(raw_effort).strip() if raw_effort else None,
+            reasoning_summary=str(raw_summary).strip() if raw_summary else None,
+            anthropic_version=str(model_raw.get("anthropic_version", "2023-06-01")),
             request_timeout_s=float(model_raw.get("request_timeout_s", 120.0)),
         )
 
@@ -373,6 +418,7 @@ class FalcoSettings:
         memory = MemoryConfig(
             enabled=bool(mem_raw.get("enabled", True)),
             model=str(mem_raw.get("model", "") or ""),
+            api=str(mem_raw.get("api", "") or ""),
             base_url=str(mem_raw.get("base_url", "") or ""),
             api_key_env=str(mem_raw.get("api_key_env", "") or ""),
             embedding_model=str(mem_raw.get("embedding_model", "") or ""),

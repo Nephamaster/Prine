@@ -261,6 +261,7 @@ class ModelResponse:
     usage: UsageDelta = field(default_factory=UsageDelta)
     raw_meta: dict[str, Any] = field(default_factory=dict)
     truncated_tool_calls: bool = False
+    provider_items: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

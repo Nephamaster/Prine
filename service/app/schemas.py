@@ -36,6 +36,25 @@ if HAS_PYDANTIC:
     class CompactRequest(BaseModel):
         keep_recent_entries: int | None = None
 
+    class UpdateModelSettingsRequest(BaseModel):
+        id: str | None = None
+        api: str | None = None
+        base_url: str | None = None
+        api_key_env: str | None = None
+        api_key: str | None = None
+        clear_api_key_override: bool = False
+        context_window_tokens: int | None = None
+        max_output_tokens: int | None = None
+        clear_max_output_tokens: bool = False
+        temperature: float | None = None
+        clear_temperature: bool = False
+        reasoning_effort: str | None = None
+        clear_reasoning_effort: bool = False
+        reasoning_summary: str | None = None
+        clear_reasoning_summary: bool = False
+        request_timeout_s: float | None = None
+        persist_to_config: bool = False
+
 else:
 
     @dataclass
@@ -60,3 +79,23 @@ else:
     @dataclass
     class CompactRequest:  # type: ignore[no-redef]
         keep_recent_entries: int | None = None
+
+    @dataclass
+    class UpdateModelSettingsRequest:  # type: ignore[no-redef]
+        id: str | None = None
+        api: str | None = None
+        base_url: str | None = None
+        api_key_env: str | None = None
+        api_key: str | None = None
+        clear_api_key_override: bool = False
+        context_window_tokens: int | None = None
+        max_output_tokens: int | None = None
+        clear_max_output_tokens: bool = False
+        temperature: float | None = None
+        clear_temperature: bool = False
+        reasoning_effort: str | None = None
+        clear_reasoning_effort: bool = False
+        reasoning_summary: str | None = None
+        clear_reasoning_summary: bool = False
+        request_timeout_s: float | None = None
+        persist_to_config: bool = False

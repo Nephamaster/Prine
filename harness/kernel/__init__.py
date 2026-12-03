@@ -5,11 +5,16 @@ from .context import CompactionManager, ContextBuilder, ContextBuildResult, choo
 from .harness import BusyConversationError, FalcoHarness
 from .loop import LoopDriver, StandardLoopDriver, StreamTimeoutError, TurnRuntimeContext
 from .model_gateway import (
+    AnthropicMessagesGateway,
+    AsyncOpenAIChatGateway,
     AsyncOpenAIGateway,
     FauxModelGateway,
     FauxScriptedStep,
     ModelGateway,
+    OpenAIResponsesGateway,
     RecordedModelRequest,
+    create_model_gateway,
+    infer_model_api,
 )
 from .registry import (
     BeforeToolDecision,
@@ -51,6 +56,8 @@ from .types import (
 )
 
 __all__ = [
+    "AnthropicMessagesGateway",
+    "AsyncOpenAIChatGateway",
     "AsyncOpenAIGateway",
     "BeforeToolDecision",
     "BlobRef",
@@ -80,6 +87,7 @@ __all__ = [
     "ModelResponse",
     "ModelStreamDelta",
     "OnYieldDecision",
+    "OpenAIResponsesGateway",
     "PromptSection",
     "RecordedModelRequest",
     "RegisteredTool",
@@ -102,6 +110,8 @@ __all__ = [
     "WaitResolution",
     "canonical_json",
     "choose_compaction_boundary",
+    "create_model_gateway",
+    "infer_model_api",
     "new_id",
     "sha256_json",
     "sha256_text",

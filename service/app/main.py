@@ -10,6 +10,7 @@ from .schemas import (
     CreateConversationRequest,
     ResolveWaitRequest,
     SubmitRequest,
+    UpdateModelSettingsRequest,
 )
 
 
@@ -77,6 +78,35 @@ def create_app(
     @app.get("/api/v1/health")
     async def health() -> dict[str, Any]:
         return await _ctrl().health()
+
+    @app.get("/api/v1/settings/model")
+    async def get_model_settings() -> dict[str, Any]:
+        return await _ctrl().get_model_settings()
+
+    @app.put("/api/v1/settings/model")
+    async def update_model_settings(req: UpdateModelSettingsRequest) -> dict[str, Any]:
+        try:
+            return await _ctrl().update_model_settings(
+                id=req.id,
+                api=req.api,
+                base_url=req.base_url,
+                api_key_env=req.api_key_env,
+                api_key=req.api_key,
+                clear_api_key_override=req.clear_api_key_override,
+                context_window_tokens=req.context_window_tokens,
+                max_output_tokens=req.max_output_tokens,
+                clear_max_output_tokens=req.clear_max_output_tokens,
+                temperature=req.temperature,
+                clear_temperature=req.clear_temperature,
+                reasoning_effort=req.reasoning_effort,
+                clear_reasoning_effort=req.clear_reasoning_effort,
+                reasoning_summary=req.reasoning_summary,
+                clear_reasoning_summary=req.clear_reasoning_summary,
+                request_timeout_s=req.request_timeout_s,
+                persist_to_config=req.persist_to_config,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/v1/conversations")
     async def list_conversations(include_children: bool = False) -> dict[str, Any]:

@@ -72,12 +72,52 @@ export type HealthResponse = {
   sqlite_ok: boolean;
   profile: string;
   model: string;
+  model_api?: string;
   sandbox_mode: string;
   extensions: string[];
   compaction_thresholds: {
     background_tokens: number;
     blocking_tokens: number;
   };
+};
+
+export type ModelSettings = {
+  id: string;
+  api: "auto" | "openai_responses" | "openai_compatible" | "anthropic";
+  resolved_api: "openai_responses" | "openai_compatible" | "anthropic" | string;
+  base_url: string;
+  api_key_env: string;
+  api_key_configured: boolean;
+  api_key_source: "runtime_override" | "env" | "missing" | string;
+  context_window_tokens: number;
+  max_output_tokens: number | null;
+  temperature: number | null;
+  reasoning_effort: string | null;
+  reasoning_summary: string | null;
+  anthropic_version: string;
+  request_timeout_s: number;
+  config_path: string | null;
+  persisted_to_config?: boolean;
+};
+
+export type UpdateModelSettingsPayload = {
+  id?: string;
+  api?: string;
+  base_url?: string;
+  api_key_env?: string;
+  api_key?: string;
+  clear_api_key_override?: boolean;
+  context_window_tokens?: number;
+  max_output_tokens?: number | null;
+  clear_max_output_tokens?: boolean;
+  temperature?: number | null;
+  clear_temperature?: boolean;
+  reasoning_effort?: string | null;
+  clear_reasoning_effort?: boolean;
+  reasoning_summary?: string | null;
+  clear_reasoning_summary?: boolean;
+  request_timeout_s?: number;
+  persist_to_config?: boolean;
 };
 
 export type BlobSliceResponse = {
@@ -121,6 +161,25 @@ async function parseJson<T>(res: Response): Promise<T> {
 
 export async function fetchHealth(apiBase: string): Promise<HealthResponse> {
   return parseJson(await fetch(endpoint(apiBase, "/api/v1/health"), { cache: "no-store" }));
+}
+
+export async function fetchModelSettings(apiBase: string): Promise<ModelSettings> {
+  return parseJson(
+    await fetch(endpoint(apiBase, "/api/v1/settings/model"), { cache: "no-store" })
+  );
+}
+
+export async function updateModelSettings(
+  apiBase: string,
+  payload: UpdateModelSettingsPayload
+): Promise<ModelSettings> {
+  return parseJson(
+    await fetch(endpoint(apiBase, "/api/v1/settings/model"), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  );
 }
 
 export async function listConversations(apiBase: string): Promise<{ conversations: ConversationSummary[] }> {

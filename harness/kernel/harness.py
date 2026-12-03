@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
 
-from ..config.settings import FalcoSettings
+import yaml
+
+from ..config.settings import FalcoSettings, ModelConfig, normalize_model_api
 from .blobs import BlobSlice, BlobStore
 from .context import CompactionManager, ContextBuilder
 from .loop import LoopDriver, StandardLoopDriver, StreamTimeoutError
-from .model_gateway import AsyncOpenAIGateway, ModelGateway
+from .model_gateway import ModelGateway, create_model_gateway, infer_model_api
 from .registry import Extension, ExtensionRegistry, ExtensionScope, PromptSection, ScopedView
 from .store import EventBus, RuntimeStore
 from .types import (
@@ -90,12 +93,7 @@ class FalcoHarness:
         self.store = RuntimeStore(settings.runtime.runtime_db_path, event_bus=self.event_bus)
         self.blobs = BlobStore(settings.runtime.blobs_dir)
         self.registry = ExtensionRegistry(event_bus=self.event_bus)
-        self.gateway: ModelGateway = gateway or AsyncOpenAIGateway(
-            base_url=settings.model.base_url,
-            api_key=settings.model.resolve_api_key(),
-            temperature=settings.model.temperature,
-            request_timeout_s=settings.model.request_timeout_s,
-        )
+        self.gateway: ModelGateway = gateway or create_model_gateway(settings.model)
         self.loop_driver: LoopDriver = loop_driver or StandardLoopDriver()
         self.context_builder = ContextBuilder(settings, self.store, self.blobs)
         self.compaction = CompactionManager(settings, self.store, self.gateway)
@@ -107,10 +105,152 @@ class FalcoHarness:
         self._child_map: dict[str, set[str]] = {}
         self._opened = False
         self._startup_reconcile_report: dict[str, int] = {}
+        self._runtime_api_key_override: str | None = None
+        self._has_custom_gateway = gateway is not None
 
     @property
     def startup_reconcile_report(self) -> dict[str, int]:
         return dict(self._startup_reconcile_report)
+
+    def get_model_settings(self) -> dict[str, Any]:
+        m = self.settings.model
+        env_key = m.resolve_api_key()
+        if self._runtime_api_key_override:
+            key_configured = True
+            key_source = "runtime_override"
+        elif env_key:
+            key_configured = True
+            key_source = "env"
+        else:
+            key_configured = False
+            key_source = "missing"
+
+        resolved_api = infer_model_api(api=m.api, base_url=m.base_url, model_id=m.id)
+        return {
+            "id": m.id,
+            "api": m.api,
+            "resolved_api": resolved_api,
+            "base_url": m.base_url,
+            "api_key_env": m.api_key_env,
+            "api_key_configured": key_configured,
+            "api_key_source": key_source,
+            "context_window_tokens": m.context_window_tokens,
+            "max_output_tokens": m.max_output_tokens,
+            "temperature": m.temperature,
+            "reasoning_effort": m.reasoning_effort,
+            "reasoning_summary": m.reasoning_summary,
+            "anthropic_version": m.anthropic_version,
+            "request_timeout_s": m.request_timeout_s,
+            "config_path": str(self.settings.config_path) if self.settings.config_path else None,
+        }
+
+    async def update_model_settings(
+        self,
+        *,
+        id: str | None = None,
+        api: str | None = None,
+        base_url: str | None = None,
+        api_key_env: str | None = None,
+        api_key: str | None = None,
+        clear_api_key_override: bool = False,
+        context_window_tokens: int | None = None,
+        max_output_tokens: int | None = None,
+        clear_max_output_tokens: bool = False,
+        temperature: float | None = None,
+        clear_temperature: bool = False,
+        reasoning_effort: str | None = None,
+        clear_reasoning_effort: bool = False,
+        reasoning_summary: str | None = None,
+        clear_reasoning_summary: bool = False,
+        request_timeout_s: float | None = None,
+        persist_to_config: bool = False,
+    ) -> dict[str, Any]:
+        cur = self.settings.model
+        new_id_val = (id.strip() if id is not None else cur.id)
+        if not new_id_val:
+            raise ValueError("model.id must be non-empty")
+        new_base_url = (base_url.strip() if base_url is not None else cur.base_url)
+        if not new_base_url:
+            raise ValueError("model.base_url must be non-empty")
+        new_api = normalize_model_api(api) if api is not None else cur.api
+        new_key_env = (api_key_env.strip() if api_key_env is not None else cur.api_key_env) or "LLM_API_KEY"
+        new_ctx = int(context_window_tokens) if context_window_tokens is not None else cur.context_window_tokens
+        if new_ctx < 1024:
+            raise ValueError("model.context_window_tokens must be >= 1024")
+        new_timeout = float(request_timeout_s) if request_timeout_s is not None else cur.request_timeout_s
+        if new_timeout <= 0:
+            raise ValueError("model.request_timeout_s must be > 0")
+
+        new_max_out = None if clear_max_output_tokens else (int(max_output_tokens) if max_output_tokens is not None else cur.max_output_tokens)
+        new_temp = None if clear_temperature else (float(temperature) if temperature is not None else cur.temperature)
+        new_effort = None if clear_reasoning_effort else ((reasoning_effort.strip() or None) if reasoning_effort is not None else cur.reasoning_effort)
+        new_summary = None if clear_reasoning_summary else ((reasoning_summary.strip() or None) if reasoning_summary is not None else cur.reasoning_summary)
+
+        new_model = ModelConfig(
+            id=new_id_val,
+            api=new_api,
+            base_url=new_base_url,
+            api_key_env=new_key_env,
+            context_window_tokens=new_ctx,
+            max_output_tokens=new_max_out,
+            temperature=new_temp,
+            reasoning_effort=new_effort,
+            reasoning_summary=new_summary,
+            anthropic_version=cur.anthropic_version,
+            request_timeout_s=new_timeout,
+        )
+
+        if clear_api_key_override:
+            self._runtime_api_key_override = None
+        elif api_key is not None and api_key.strip():
+            self._runtime_api_key_override = api_key.strip()
+
+        self.settings = replace(self.settings, model=new_model)
+        self.context_builder.settings = self.settings
+        self.compaction.settings = self.settings
+        self.tool_runtime.settings = self.settings
+
+        if not self._has_custom_gateway:
+            effective_key = self._runtime_api_key_override if self._runtime_api_key_override is not None else new_model.resolve_api_key()
+            new_gateway = create_model_gateway(new_model, api_key_override=effective_key)
+            self.gateway = new_gateway
+            self.compaction.gateway = new_gateway
+            mem_ext = self.extra_context.get("memory_extension")
+            if mem_ext is not None and hasattr(mem_ext, "distiller"):
+                mem_ext.distiller._fallback_gateway = new_gateway
+
+        persisted = False
+        if persist_to_config and self.settings.config_path and self.settings.config_path.exists():
+            cfg_path = self.settings.config_path
+
+            def _save_yaml() -> None:
+                raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+                if not isinstance(raw, dict):
+                    raw = {}
+                model_block = dict(raw.get("model") or {})
+                # Never persist raw API keys into config.yaml!
+                model_block["id"] = new_model.id
+                model_block["api"] = new_model.api
+                model_block["base_url"] = new_model.base_url
+                model_block["api_key_env"] = new_model.api_key_env
+                model_block["context_window_tokens"] = new_model.context_window_tokens
+                model_block["max_output_tokens"] = new_model.max_output_tokens
+                model_block["temperature"] = new_model.temperature
+                model_block["reasoning_effort"] = new_model.reasoning_effort
+                model_block["reasoning_summary"] = new_model.reasoning_summary
+                model_block["request_timeout_s"] = new_model.request_timeout_s
+                raw["model"] = model_block
+                cfg_path.write_text(
+                    yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+                    encoding="utf-8",
+                )
+
+            await asyncio.to_thread(_save_yaml)
+            persisted = True
+
+        result = self.get_model_settings()
+        result["persisted_to_config"] = persisted
+        return result
 
     async def open(self) -> None:
         if self._opened:

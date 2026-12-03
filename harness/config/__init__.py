@@ -7,6 +7,7 @@ from .settings import (
     GovernanceConfig,
     McpConfig,
     MemoryConfig,
+    ModelApiFormat,
     ModelConfig,
     RuntimeConfig,
     SandboxConfig,
@@ -15,6 +16,7 @@ from .settings import (
     SubagentsConfig,
     WatchdogConfig,
     WorkspaceConfig,
+    normalize_model_api,
 )
 
 __all__ = [
@@ -24,6 +26,7 @@ __all__ = [
     "GovernanceConfig",
     "McpConfig",
     "MemoryConfig",
+    "ModelApiFormat",
     "ModelConfig",
     "RuntimeConfig",
     "SandboxConfig",
@@ -32,4 +35,5 @@ __all__ = [
     "SubagentsConfig",
     "WatchdogConfig",
     "WorkspaceConfig",
+    "normalize_model_api",
 ]

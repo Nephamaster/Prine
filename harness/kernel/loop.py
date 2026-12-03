@@ -628,16 +628,20 @@ class StandardLoopDriver:
                 continue
 
             # Persist assistant entry BEFORE tool execution
+            assistant_payload: dict[str, Any] = {
+                "content": response.content,
+                "thinking": response.thinking,
+                "tool_calls": [tc.to_dict() for tc in response.tool_calls],
+                "finish_reason": response.finish_reason,
+            }
+            if response.provider_items:
+                assistant_payload["provider_items"] = response.provider_items
+
             assistant_entry = await store.append_entry(
                 conversation_id,
                 kind="assistant",
                 turn_id=turn_id,
-                payload={
-                    "content": response.content,
-                    "thinking": response.thinking,
-                    "tool_calls": [tc.to_dict() for tc in response.tool_calls],
-                    "finish_reason": response.finish_reason,
-                },
+                payload=assistant_payload,
                 meta={
                     "duration_ms": round(call_duration_ms, 2),
                     "usage": response.usage.to_dict(),

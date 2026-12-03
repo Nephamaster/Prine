@@ -5,7 +5,8 @@ import os
 
 from evaluation.case_loader import EvalCase
 from evaluation.scorers.base import ScoreResult
-from harness.kernel.model_gateway import AsyncOpenAIGateway, ModelGateway
+from harness.config.settings import ModelConfig
+from harness.kernel.model_gateway import ModelGateway, create_model_gateway
 
 
 async def score_with_llm_judge(
@@ -13,6 +14,7 @@ async def score_with_llm_judge(
     answer: str,
     *,
     model: str = "gpt-4o-mini",
+    api: str = "auto",
     base_url: str = "https://api.openai.com/v1",
     api_key_env: str = "LLM_API_KEY",
     gateway: ModelGateway | None = None,
@@ -28,7 +30,10 @@ async def score_with_llm_judge(
                 score=1.0,
                 details={"skipped": True, "reason": f"{api_key_env} is not set"},
             )
-        gateway = AsyncOpenAIGateway(base_url=base_url, api_key=api_key, temperature=0.0)
+        gateway = create_model_gateway(
+            ModelConfig(id=model, api=api, base_url=base_url, api_key_env=api_key_env, temperature=0.0),  # type: ignore[arg-type]
+            api_key_override=api_key,
+        )
 
     prompt = {
         "case_id": case.id,

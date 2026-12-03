@@ -19,6 +19,8 @@ type Props = {
 };
 
 export function RecordInspector({ apiBase, entry, inFlightTool, onClose }: Props) {
+  const [tab, setTab] = useState<"overview" | "raw">("overview");
+  const [copied, setCopied] = useState(false);
   const [blobState, setBlobState] = useState<{
     refId: string;
     loading: boolean;
@@ -38,6 +40,8 @@ export function RecordInspector({ apiBase, entry, inFlightTool, onClose }: Props
 
   useEffect(() => {
     setBlobState({ refId: blobRef || "", loading: false, error: null, slice: null });
+    setTab("overview");
+    setCopied(false);
   }, [entry?.entry_id, blobRef]);
 
   async function loadBlob(refId: string, offset = 0) {
@@ -55,13 +59,32 @@ export function RecordInspector({ apiBase, entry, inFlightTool, onClose }: Props
     }
   }
 
+  function copyJson(obj: unknown) {
+    try {
+      void navigator.clipboard.writeText(JSON.stringify(obj, null, 2));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  }
+
   if (!entry && !inFlightTool) {
     return (
-      <aside className="inspector-drawer empty">
+      <aside className="inspector-drawer">
         <div className="inspector-header">
-          <span>Record Inspector</span>
+          <div className="inspector-title">
+            <span className="modal-eyebrow">RECORD INSPECTOR</span>
+            <strong>检视面板</strong>
+          </div>
+          <button className="icon-btn" onClick={onClose} type="button" aria-label="Close inspector">
+            ✕
+          </button>
         </div>
-        <p className="muted">点击左侧任意模型轨迹或系统行为节点，检视精确耗时、Token 分桶、三通道返回与 Diff。</p>
+        <div className="inspector-empty">
+          <div className="empty-glyph">⌘</div>
+          <p>点击任意消息、工具胶囊或轨迹节点，即可在此检视精确耗时、Token 分桶、文件 Diff 与外置 `$ref` 原文。</p>
+        </div>
       </aside>
     );
   }
@@ -70,25 +93,33 @@ export function RecordInspector({ apiBase, entry, inFlightTool, onClose }: Props
     return (
       <aside className="inspector-drawer">
         <div className="inspector-header">
-          <div>
+          <div className="inspector-title">
+            <span className="status-chip chip-amber">IN-FLIGHT · RUNNING</span>
             <strong>{inFlightTool.tool_name}</strong>
-            <span className="badge badge-inflight">执行中 · In-Flight</span>
           </div>
           <button className="icon-btn" onClick={onClose} type="button">
-            ×
+            ✕
           </button>
         </div>
         <div className="inspector-body">
-          <div className="kv-grid">
-            <span>Tool Call ID</span>
-            <code>{inFlightTool.tool_call_id}</code>
-            <span>Status</span>
-            <span>Running (真实耗时待完成后写入)</span>
+          <div className="meta-card">
+            <div className="meta-row">
+              <span>Tool Call ID</span>
+              <code>{inFlightTool.tool_call_id}</code>
+            </div>
+            <div className="meta-row">
+              <span>执行耗时</span>
+              <span className="text-amber">进行中（完成后写入真实耗时）</span>
+            </div>
           </div>
-          <h4>Arguments Preview</h4>
-          <pre className="code-block">
-            {JSON.stringify(inFlightTool.arguments_preview || {}, null, 2)}
-          </pre>
+          <section className="inspector-section">
+            <div className="section-heading">
+              <span>Arguments Preview</span>
+            </div>
+            <pre className="code-block">
+              {JSON.stringify(inFlightTool.arguments_preview || {}, null, 2)}
+            </pre>
+          </section>
         </div>
       </aside>
     );
@@ -102,136 +133,193 @@ export function RecordInspector({ apiBase, entry, inFlightTool, onClose }: Props
   const diffText = typeof uiDetails?.diff === "string" ? uiDetails.diff : null;
   const durationMs = typeof meta.duration_ms === "number" ? meta.duration_ms : null;
 
+  const totalInput =
+    usage ? (usage.input_uncached ?? 0) + (usage.input_cache_read ?? 0) + (usage.input_cache_write ?? 0) : 0;
+  const cachePct = totalInput > 0 && usage ? Math.round(((usage.input_cache_read ?? 0) / totalInput) * 100) : 0;
+
   return (
     <aside className="inspector-drawer">
       <div className="inspector-header">
-        <div>
-          <strong>#{rec.seq} {rec.kind}</strong>
-          <span className={`badge ${rec.model_visible ? "badge-model" : "badge-system"}`}>
-            {rec.model_visible ? "Model Visible" : "System Behavior"}
-          </span>
+        <div className="inspector-title">
+          <div className="inspector-badges">
+            <code className="seq-tag">#{rec.seq}</code>
+            <span className={`status-chip ${rec.model_visible ? "chip-green" : "chip-purple"}`}>
+              {rec.model_visible ? "Model Visible" : "System Behavior"}
+            </span>
+          </div>
+          <strong>{rec.kind}</strong>
         </div>
-        <button className="icon-btn" onClick={onClose} type="button">
-          ×
+        <button className="icon-btn" onClick={onClose} type="button" aria-label="Close inspector">
+          ✕
+        </button>
+      </div>
+
+      <div className="inspector-tabs">
+        <button
+          type="button"
+          className={`sub-tab ${tab === "overview" ? "active" : ""}`}
+          onClick={() => setTab("overview")}
+        >
+          Overview
+        </button>
+        <button
+          type="button"
+          className={`sub-tab ${tab === "raw" ? "active" : ""}`}
+          onClick={() => setTab("raw")}
+        >
+          Raw JSON
+        </button>
+        <button
+          type="button"
+          className="btn-ghost-xs push-right"
+          onClick={() => copyJson({ entry: rec })}
+        >
+          {copied ? "已复制 ✓" : "复制 JSON"}
         </button>
       </div>
 
       <div className="inspector-body">
-        <div className="kv-grid">
-          <span>Entry ID</span>
-          <code>{rec.entry_id}</code>
-          <span>Turn ID</span>
-          <code>{rec.turn_id || "-"}</code>
-          {rec.parent_tool_call_id && (
-            <>
-              <span>Parent Tool Call</span>
-              <code>{rec.parent_tool_call_id}</code>
-            </>
-          )}
-          <span>Duration</span>
-          <span>{durationMs !== null ? `${durationMs.toFixed(1)} ms` : "—"}</span>
-          <span>Timestamp</span>
-          <span>{new Date(rec.created_at * 1000).toLocaleTimeString()}</span>
-        </div>
-
-        {usage && (
-          <section className="inspector-section">
-            <h4>Token Breakdown</h4>
-            <div className="kv-grid">
-              <span>Input Uncached</span>
-              <code>{usage.input_uncached ?? 0}</code>
-              <span>KV Cache Read</span>
-              <code>{usage.input_cache_read ?? 0}</code>
-              <span>Output Tokens</span>
-              <code>{usage.output_tokens ?? 0}</code>
-              <span>Reasoning</span>
-              <code>{usage.reasoning_tokens ?? 0}</code>
+        {tab === "overview" ? (
+          <>
+            <div className="meta-card">
+              <div className="meta-row">
+                <span>Entry ID</span>
+                <code>{rec.entry_id}</code>
+              </div>
+              <div className="meta-row">
+                <span>Turn ID</span>
+                <code>{rec.turn_id || "—"}</code>
+              </div>
+              {rec.parent_tool_call_id && (
+                <div className="meta-row">
+                  <span>Parent Call</span>
+                  <code>{rec.parent_tool_call_id}</code>
+                </div>
+              )}
+              <div className="meta-row">
+                <span>真实耗时</span>
+                <strong className="num-font">
+                  {durationMs !== null ? `${durationMs.toFixed(1)} ms` : "—"}
+                </strong>
+              </div>
+              <div className="meta-row">
+                <span>记录时间</span>
+                <span className="num-font">{new Date(rec.created_at * 1000).toLocaleTimeString()}</span>
+              </div>
             </div>
-          </section>
-        )}
 
-        {diffText && (
-          <section className="inspector-section">
-            <h4>File Diff</h4>
-            <pre className="code-block diff-block">
-              {diffText.split("\n").map((line, i) => {
-                const cls = line.startsWith("+")
-                  ? "diff-add"
-                  : line.startsWith("-")
-                    ? "diff-del"
-                    : line.startsWith("@@")
-                      ? "diff-hunk"
-                      : "";
-                return (
-                  <div key={i} className={cls}>
-                    {line}
+            {usage && (
+              <section className="inspector-section">
+                <div className="section-heading">
+                  <span>Token 分桶</span>
+                  <span className="text-green num-font">Cache {cachePct}%</span>
+                </div>
+                <div className="token-grid">
+                  <div className="token-box">
+                    <span>Uncached</span>
+                    <strong className="num-font">{(usage.input_uncached ?? 0).toLocaleString()}</strong>
                   </div>
-                );
-              })}
-            </pre>
-          </section>
-        )}
-
-        {blobRef && (
-          <section className="inspector-section">
-            <div className="section-row">
-              <h4>Offloaded Evidence ($ref:{blobRef})</h4>
-              <button
-                className="btn-small"
-                type="button"
-                disabled={blobState.loading}
-                onClick={() => void loadBlob(blobRef, 0)}
-              >
-                {blobState.loading ? "加载中..." : "预览原文"}
-              </button>
-            </div>
-            {blobState.error && <p className="error-text">{blobState.error}</p>}
-            {blobState.slice && (
-              <div>
-                <div className="blob-pager">
-                  <span>
-                    chars {blobState.slice.offset}..
-                    {blobState.slice.offset + blobState.slice.content.length} /{" "}
-                    {blobState.slice.total_chars}
-                  </span>
-                  <div className="pager-actions">
-                    <button
-                      type="button"
-                      className="btn-small"
-                      disabled={blobState.slice.offset <= 0 || blobState.loading}
-                      onClick={() =>
-                        void loadBlob(blobRef, Math.max(0, blobState.slice!.offset - 6000))
-                      }
-                    >
-                      上一页
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-small"
-                      disabled={!blobState.slice.has_more || blobState.loading}
-                      onClick={() =>
-                        void loadBlob(blobRef, blobState.slice!.offset + blobState.slice!.limit)
-                      }
-                    >
-                      下一页
-                    </button>
+                  <div className="token-box">
+                    <span>Cache Read</span>
+                    <strong className="num-font text-green">{(usage.input_cache_read ?? 0).toLocaleString()}</strong>
+                  </div>
+                  <div className="token-box">
+                    <span>Output</span>
+                    <strong className="num-font">{(usage.output_tokens ?? 0).toLocaleString()}</strong>
+                  </div>
+                  <div className="token-box">
+                    <span>Reasoning</span>
+                    <strong className="num-font text-purple">{(usage.reasoning_tokens ?? 0).toLocaleString()}</strong>
                   </div>
                 </div>
-                <pre className="code-block">{blobState.slice.content}</pre>
-              </div>
+              </section>
             )}
-          </section>
-        )}
 
-        <section className="inspector-section">
-          <h4>Payload (Three-Channel / Raw JSON)</h4>
-          <pre className="code-block">{JSON.stringify(payload, null, 2)}</pre>
-        </section>
+            {diffText && (
+              <section className="inspector-section">
+                <div className="section-heading">
+                  <span>File Diff</span>
+                </div>
+                <pre className="code-block diff-block">
+                  {diffText.split("\n").map((line, i) => {
+                    const cls = line.startsWith("+")
+                      ? "diff-add"
+                      : line.startsWith("-")
+                        ? "diff-del"
+                        : line.startsWith("@@")
+                          ? "diff-hunk"
+                          : "";
+                    return (
+                      <div key={i} className={cls}>
+                        {line || " "}
+                      </div>
+                    );
+                  })}
+                </pre>
+              </section>
+            )}
 
-        {Object.keys(meta).length > 0 && (
+            {blobRef && (
+              <section className="inspector-section">
+                <div className="section-heading">
+                  <span>Offloaded Evidence ($ref:{blobRef})</span>
+                  <button
+                    className="btn-ghost-xs"
+                    type="button"
+                    disabled={blobState.loading}
+                    onClick={() => void loadBlob(blobRef, 0)}
+                  >
+                    {blobState.loading ? "读取中..." : "预览原文"}
+                  </button>
+                </div>
+                {blobState.error && <div className="inline-alert alert-error">{blobState.error}</div>}
+                {blobState.slice && (
+                  <div className="blob-viewer">
+                    <div className="blob-pager">
+                      <span className="num-font">
+                        {blobState.slice.offset}..
+                        {blobState.slice.offset + blobState.slice.content.length} /{" "}
+                        {blobState.slice.total_chars} chars
+                      </span>
+                      <div className="pager-actions">
+                        <button
+                          type="button"
+                          className="btn-ghost-xs"
+                          disabled={blobState.slice.offset <= 0 || blobState.loading}
+                          onClick={() =>
+                            void loadBlob(blobRef, Math.max(0, blobState.slice!.offset - 6000))
+                          }
+                        >
+                          上一页
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost-xs"
+                          disabled={!blobState.slice.has_more || blobState.loading}
+                          onClick={() =>
+                            void loadBlob(blobRef, blobState.slice!.offset + blobState.slice!.limit)
+                          }
+                        >
+                          下一页
+                        </button>
+                      </div>
+                    </div>
+                    <pre className="code-block">{blobState.slice.content}</pre>
+                  </div>
+                )}
+              </section>
+            )}
+
+            <section className="inspector-section">
+              <div className="section-heading">
+                <span>Payload</span>
+              </div>
+              <pre className="code-block">{JSON.stringify(payload, null, 2)}</pre>
+            </section>
+          </>
+        ) : (
           <section className="inspector-section">
-            <h4>Metadata</h4>
-            <pre className="code-block">{JSON.stringify(meta, null, 2)}</pre>
+            <pre className="code-block">{JSON.stringify(rec, null, 2)}</pre>
           </section>
         )}
       </div>

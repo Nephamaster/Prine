@@ -5,7 +5,7 @@ import os
 from typing import Any
 
 from ...config.settings import FalcoSettings
-from ...kernel.model_gateway import AsyncOpenAIGateway, ModelGateway
+from ...kernel.model_gateway import ModelGateway, create_model_gateway
 from .store import MemoryStore
 
 
@@ -36,12 +36,14 @@ class MemoryDistiller:
         model_id = mem_cfg.model.strip() or self.settings.model.id
         if self._dedicated_gateway is not None:
             return self._dedicated_gateway, model_id
-        if mem_cfg.base_url.strip():
+        if mem_cfg.base_url.strip() or mem_cfg.api.strip():
             api_key = os.environ.get(mem_cfg.api_key_env or self.settings.model.api_key_env, "")
-            self._dedicated_gateway = AsyncOpenAIGateway(
-                base_url=mem_cfg.base_url.strip(),
-                api_key=api_key,
-                temperature=0.0,
+            self._dedicated_gateway = create_model_gateway(
+                self.settings.model,
+                api_override=mem_cfg.api.strip() or None,
+                base_url_override=mem_cfg.base_url.strip() or None,
+                api_key_override=api_key,
+                model_id_override=model_id,
             )
             return self._dedicated_gateway, model_id
         return self._fallback_gateway, model_id

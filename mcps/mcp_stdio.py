@@ -1,16 +1,26 @@
 from __future__ import annotations
 
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server.mcpserver import MCPServer  # mcp >= 2.0
 
+    mcp = MCPServer(
+        "Falco STDIO MCP",
+        instructions=(
+            "A minimal MCP server for validating stdio transport in Falco. "
+            "It exposes a few simple tools for connectivity and integration tests."
+        ),
+    )
+except ImportError:  # pragma: no cover - fallback for mcp 1.x
+    from mcp.server.fastmcp import FastMCP  # type: ignore[no-redef]
 
-mcp = FastMCP(
-    "Falco STDIO MCP",
-    instructions=(
-        "A minimal MCP server for validating stdio transport in Falco. "
-        "It exposes a few simple tools for connectivity and integration tests."
-    ),
-    json_response=True,
-)
+    mcp = FastMCP(
+        "Falco STDIO MCP",
+        instructions=(
+            "A minimal MCP server for validating stdio transport in Falco. "
+            "It exposes a few simple tools for connectivity and integration tests."
+        ),
+        json_response=True,
+    )
 
 
 @mcp.tool()

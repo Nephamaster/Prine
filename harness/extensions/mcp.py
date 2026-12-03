@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sys
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -54,9 +56,10 @@ class McpClientBackend(Protocol):
 
 
 class OfficialMcpClientBackend:
-    """Connects directly to MCP servers via the official `mcp` Python SDK (lazy imported)."""
+    """Connects directly to MCP servers via the official `mcp` Python SDK (supports both mcp 1.x and 2.x)."""
 
-    async def list_tools(self, server: McpServerConfig) -> list[McpToolDescriptor]:
+    @asynccontextmanager
+    async def _open_session(self, server: McpServerConfig):
         try:
             from mcp import ClientSession, StdioServerParameters  # type: ignore[import-not-found]
             from mcp.client.stdio import stdio_client  # type: ignore[import-not-found]
@@ -69,75 +72,80 @@ class OfficialMcpClientBackend:
         if server.transport == "stdio":
             if not server.command:
                 raise ValueError(f"MCP stdio server '{server.name}' missing 'command'")
+            cmd = sys.executable if server.command in ("python", "python3") else server.command
             params = StdioServerParameters(
-                command=server.command, args=list(server.args), env=server.env or None
+                command=cmd, args=list(server.args), env=server.env or None
             )
-            async with stdio_client(params) as (read, write):
+            async with stdio_client(params) as streams:
+                read, write = streams[0], streams[1]
                 async with ClientSession(read, write) as session:
                     await session.initialize()
-                    listed = await session.list_tools()
-                    return [
-                        McpToolDescriptor(
-                            name=t.name,
-                            description=t.description or "",
-                            input_schema=dict(t.inputSchema or {"type": "object", "properties": {}}),
-                        )
-                        for t in listed.tools
-                    ]
+                    yield session
+            return
 
         if server.transport == "sse":
             from mcp.client.sse import sse_client  # type: ignore[import-not-found]
 
             if not server.url:
                 raise ValueError(f"MCP sse server '{server.name}' missing 'url'")
-            async with sse_client(server.url, headers=server.headers or None) as (read, write):
+            async with sse_client(server.url, headers=server.headers or None) as streams:
+                read, write = streams[0], streams[1]
                 async with ClientSession(read, write) as session:
                     await session.initialize()
-                    listed = await session.list_tools()
-                    return [
-                        McpToolDescriptor(
-                            name=t.name,
-                            description=t.description or "",
-                            input_schema=dict(t.inputSchema or {"type": "object", "properties": {}}),
-                        )
-                        for t in listed.tools
-                    ]
+                    yield session
+            return
 
         if server.transport == "streamable_http":
-            from mcp.client.streamable_http import streamablehttp_client  # type: ignore[import-not-found]
-
             if not server.url:
                 raise ValueError(f"MCP streamable_http server '{server.name}' missing 'url'")
-            async with streamablehttp_client(server.url, headers=server.headers or None) as (
-                read,
-                write,
-                _get_session_id,
-            ):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    listed = await session.list_tools()
-                    return [
-                        McpToolDescriptor(
-                            name=t.name,
-                            description=t.description or "",
-                            input_schema=dict(t.inputSchema or {"type": "object", "properties": {}}),
-                        )
-                        for t in listed.tools
-                    ]
+            try:
+                # mcp >= 2.0 API
+                from mcp.client.streamable_http import streamable_http_client  # type: ignore[import-not-found]
+                from mcp.shared._httpx_utils import create_mcp_http_client  # type: ignore[import-not-found]
+
+                if server.headers:
+                    async with create_mcp_http_client(headers=server.headers) as http_client:
+                        async with streamable_http_client(server.url, http_client=http_client) as streams:
+                            read, write = streams[0], streams[1]
+                            async with ClientSession(read, write) as session:
+                                await session.initialize()
+                                yield session
+                else:
+                    async with streamable_http_client(server.url) as streams:
+                        read, write = streams[0], streams[1]
+                        async with ClientSession(read, write) as session:
+                            await session.initialize()
+                            yield session
+                return
+            except ImportError:
+                # mcp 1.x API fallback
+                from mcp.client.streamable_http import streamablehttp_client  # type: ignore[import-not-found]
+
+                async with streamablehttp_client(server.url, headers=server.headers or None) as streams:
+                    read, write = streams[0], streams[1]
+                    async with ClientSession(read, write) as session:
+                        await session.initialize()
+                        yield session
+                return
 
         raise ValueError(f"Unsupported MCP transport: {server.transport}")
+
+    async def list_tools(self, server: McpServerConfig) -> list[McpToolDescriptor]:
+        async with self._open_session(server) as session:
+            listed = await session.list_tools()
+            return [
+                McpToolDescriptor(
+                    name=t.name,
+                    description=t.description or "",
+                    input_schema=dict(t.inputSchema or {"type": "object", "properties": {}}),
+                )
+                for t in listed.tools
+            ]
 
     async def call_tool(
         self, server: McpServerConfig, tool_name: str, arguments: dict[str, Any]
     ) -> dict[str, Any]:
-        try:
-            from mcp import ClientSession, StdioServerParameters  # type: ignore[import-not-found]
-            from mcp.client.stdio import stdio_client  # type: ignore[import-not-found]
-        except ImportError as exc:
-            raise RuntimeError("The official 'mcp' Python SDK is required.") from exc
-
-        async def _invoke(session: Any) -> dict[str, Any]:
-            await session.initialize()
+        async with self._open_session(server) as session:
             res = await session.call_tool(tool_name, arguments)
             texts = []
             for item in getattr(res, "content", []) or []:
@@ -150,34 +158,6 @@ class OfficialMcpClientBackend:
                 "text": "\n".join(texts),
                 "is_error": bool(getattr(res, "isError", False)),
             }
-
-        if server.transport == "stdio":
-            params = StdioServerParameters(
-                command=server.command or "", args=list(server.args), env=server.env or None
-            )
-            async with stdio_client(params) as (read, write):
-                async with ClientSession(read, write) as session:
-                    return await _invoke(session)
-
-        if server.transport == "sse":
-            from mcp.client.sse import sse_client  # type: ignore[import-not-found]
-
-            async with sse_client(server.url or "", headers=server.headers or None) as (read, write):
-                async with ClientSession(read, write) as session:
-                    return await _invoke(session)
-
-        if server.transport == "streamable_http":
-            from mcp.client.streamable_http import streamablehttp_client  # type: ignore[import-not-found]
-
-            async with streamablehttp_client(server.url or "", headers=server.headers or None) as (
-                read,
-                write,
-                _get_session_id,
-            ):
-                async with ClientSession(read, write) as session:
-                    return await _invoke(session)
-
-        raise ValueError(f"Unsupported MCP transport: {server.transport}")
 
 
 def load_mcp_servers_config(path: Path) -> list[McpServerConfig]:

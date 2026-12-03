@@ -262,6 +262,9 @@ class ContextBuilder:
                 "role": "assistant",
                 "content": str(p.get("content", "") or ""),
             }
+            provider_items = p.get("provider_items") or []
+            if provider_items:
+                msg["_falco_provider_items"] = provider_items
             tool_calls = p.get("tool_calls") or []
             if tool_calls:
                 formatted_calls = []
@@ -392,6 +395,7 @@ class ContextBuilder:
                     {
                         "role": "user",
                         "content": f"<runtime_context>\n{volatile_tail}\n</runtime_context>",
+                        "_falco_volatile_tail": True,
                     }
                 )
             return msgs

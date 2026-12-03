@@ -27,12 +27,14 @@ class FalcoServiceController:
 
     async def health(self) -> dict[str, Any]:
         db_ok = await self.harness.store.health_check()
+        model_info = self.harness.get_model_settings()
         return {
             "status": "ok" if db_ok else "degraded",
             "service": "falco-v2",
             "sqlite_ok": db_ok,
             "profile": self.harness.settings.profile,
-            "model": self.harness.settings.model.id,
+            "model": model_info["id"],
+            "model_api": model_info["resolved_api"],
             "sandbox_mode": self.harness.extra_context.get(
                 "sandbox_mode", self.harness.settings.governance.sandbox.driver
             ),
@@ -42,6 +44,12 @@ class FalcoServiceController:
                 "blocking_tokens": self.harness.settings.runtime.compaction.blocking_tokens,
             },
         }
+
+    async def get_model_settings(self) -> dict[str, Any]:
+        return self.harness.get_model_settings()
+
+    async def update_model_settings(self, **kwargs: Any) -> dict[str, Any]:
+        return await self.harness.update_model_settings(**kwargs)
 
     async def list_conversations(self, *, include_children: bool = False) -> dict[str, Any]:
         convs = await self.harness.list_conversations(include_children=include_children)
@@ -244,6 +252,12 @@ class ServiceRuntimeManager:
     async def startup(self) -> FalcoServiceController:
         if self.controller is not None:
             return self.controller
+        try:
+            from dotenv import load_dotenv  # type: ignore[import-not-found]
+
+            load_dotenv()
+        except ImportError:
+            pass
         settings = FalcoSettings.load(self._config_path, profile=self._profile)
         self.harness = await assemble_harness(settings, gateway=self._gateway)
         self.controller = FalcoServiceController(self.harness)

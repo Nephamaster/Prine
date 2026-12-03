@@ -1,11 +1,20 @@
 config_version: 3
 
 model:
-  id: MiniMax-M2.7
-  base_url: https://api.minimaxi.com/v1
-  api_key_env: LLM_API_KEY
+  # Supported api formats:
+  #   auto               - infer from base_url & model id
+  #   openai_responses   - OpenAI official /v1/responses (recommended for gpt-6.2-astra, gpt-6.2-sol, gpt-5.*, o3/o4)
+  #   openai_compatible  - OpenAI-compatible /v1/chat/completions (vLLM/SGLang/Ollama/DeepSeek/MiniMax/OpenRouter)
+  #   anthropic          - Anthropic /v1/messages (Claude 4.x / Anthropic-compatible proxies)
+  id: gpt-6.2-sol
+  api: auto
+  base_url: https://api.openai.com/v1
+  api_key_env: OPENAI_API_KEY
   context_window_tokens: 128000
-  temperature: 0.0
+  max_output_tokens: null
+  temperature: null               # set null for reasoning models (e.g. gpt-6.2 / o3 / o4), or 0.0 for deterministic chat
+  reasoning_effort: medium        # optional: low | medium | high (Responses / Anthropic extended thinking)
+  reasoning_summary: auto         # optional: auto | concise | detailed (OpenAI Responses API)
   request_timeout_s: 120
 
 workspace:

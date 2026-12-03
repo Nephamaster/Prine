@@ -14,6 +14,9 @@ __pycache__/
 .falco/skill-snapshots/
 .falco/mcp-pins.json
 
+web/node_modules/
+web/.next/
+
 BaseModel.md
 Agent.md
 technical_point.md
