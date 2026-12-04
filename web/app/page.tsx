@@ -32,17 +32,18 @@ import {
 import { InFlightTool } from "../lib/trajectory";
 import { ActivityView } from "../components/ActivityView";
 import { OrbState } from "../components/AgentOrb";
-import { AuditSheet } from "../components/AuditSheet";
 import { CapabilitiesView } from "../components/CapabilitiesView";
 import { ChatStage } from "../components/ChatStage";
 import { CommandPalette, PaletteAction } from "../components/CommandPalette";
+import { CompanionPanel, CompanionTab } from "../components/CompanionPanel";
 import { NavTab, Sidebar } from "../components/Sidebar";
 
 export default function PrineApp() {
   const [prefs, setPrefs] = useState<UiPreferences>(DEFAULT_PREFS);
-  const [railOpen, setRailOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<NavTab>("threads");
-  const [auditOpen, setAuditOpen] = useState(false);
+  const [companionOpen, setCompanionOpen] = useState(true);
+  const [companionTab, setCompanionTab] = useState<CompanionTab>("activity");
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -67,11 +68,17 @@ export default function PrineApp() {
   const [inFlightTools, setInFlightTools] = useState<InFlightTool[]>([]);
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
-  // Hydrate persisted theme, accent & agent name on client
+  // Hydrate persisted theme, accent & agent name on client + responsive companion defaults
   useEffect(() => {
     const loaded = loadUiPreferences();
     setPrefs(loaded);
     applyThemeToDocument(loaded.theme, loaded.accent);
+    if (window.innerWidth < 1260) {
+      setCompanionOpen(false);
+    }
+    if (window.innerWidth < 960) {
+      setDrawerOpen(false);
+    }
   }, []);
 
   const updatePrefs = useCallback((patch: Partial<UiPreferences>) => {
@@ -109,7 +116,7 @@ export default function PrineApp() {
     void refreshGlobal();
   }, [refreshGlobal]);
 
-  // Global keyboard shortcuts: ⌘K (Command Palette) & ⌘. (Audit Sheet)
+  // Global keyboard shortcuts: ⌘K (Command Palette) & ⌘. (Companion / Audit Panel)
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -117,7 +124,7 @@ export default function PrineApp() {
         setPaletteOpen((v) => !v);
       } else if ((e.metaKey || e.ctrlKey) && e.key === ".") {
         e.preventDefault();
-        setAuditOpen((v) => !v);
+        setCompanionOpen((v) => !v);
       } else if (e.key === "Escape") {
         setPaletteOpen(false);
       }
@@ -364,13 +371,15 @@ export default function PrineApp() {
   function inspectEntry(e: TrajectoryEntry) {
     setSelectedInFlight(null);
     setSelectedEntry(e);
-    setAuditOpen(true);
+    setCompanionTab("audit");
+    setCompanionOpen(true);
   }
 
   function inspectInFlight(t: InFlightTool) {
     setSelectedEntry(null);
     setSelectedInFlight(t);
-    setAuditOpen(true);
+    setCompanionTab("audit");
+    setCompanionOpen(true);
   }
 
   const pendingWaits = activeConv?.pending_waits || [];
@@ -423,9 +432,9 @@ export default function PrineApp() {
       {
         id: "toggle_audit",
         group: "工具",
-        label: auditOpen ? "关闭深度审计抽屉" : "打开深度审计抽屉",
+        label: companionOpen ? "收起右侧伴随与审计面板" : "打开右侧伴随与审计面板",
         hint: "⌘.",
-        run: () => setAuditOpen((v) => !v),
+        run: () => setCompanionOpen((v) => !v),
       },
       {
         id: "toggle_theme",
@@ -441,17 +450,21 @@ export default function PrineApp() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [auditOpen, prefs.theme, activeConvId]
+    [companionOpen, prefs.theme, activeConvId]
   );
 
+  const showCompanion = companionOpen && activeTab !== "capabilities";
+
   return (
-    <div className={`prine-shell ${railOpen ? "" : "rail-hidden"}`}>
+    <div className={`prine-shell ${drawerOpen ? "drawer-open" : "drawer-closed"}`}>
       <Sidebar
         agentName={prefs.agentName}
         orbState={orbState}
         statusLabel={statusLabel}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
+        drawerOpen={drawerOpen}
+        onToggleDrawer={() => setDrawerOpen((v) => !v)}
         conversations={conversations}
         activeConvId={activeConvId}
         onSelectConversation={setActiveConvId}
@@ -466,56 +479,50 @@ export default function PrineApp() {
       />
 
       <main className="prine-stage">
-        {/* Ultra-minimal Top Bar (Quiet, breathable, zero telemetry clutter on Chat) */}
-        <header className="stage-topbar">
-          <div className="stage-topbar-left">
-            <button
-              type="button"
-              className="icon-ghost-btn"
-              onClick={() => setRailOpen((v) => !v)}
-              title={railOpen ? "收起侧边栏" : "展开侧边栏"}
-              aria-label="切换侧边栏"
-            >
-              <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
-                <rect x="2.5" y="3.5" width="15" height="13" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
-                <path d="M7.5 3.5v13" stroke="currentColor" strokeWidth="1.5" />
-              </svg>
-            </button>
+        {/* Only render minimal header on full-page Activity & Capabilities; Threads stays borderless (Dots × Muse) */}
+        {activeTab !== "threads" && (
+          <header className="stage-topbar">
+            <div className="stage-topbar-left">
+              {!drawerOpen && (
+                <button
+                  type="button"
+                  className="muse-chats-pill"
+                  onClick={() => setDrawerOpen(true)}
+                  title="展开会话列表"
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                    <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                  <span>Chats</span>
+                </button>
+              )}
 
-            <div className="stage-title-wrap">
-              <strong className="stage-title">
-                {activeTab === "capabilities"
-                  ? "Capabilities"
-                  : activeTab === "activity"
-                    ? `Activity · ${activeConv?.title || "当前会话"}`
-                    : activeConv?.title || "新对话"}
-              </strong>
-              {pendingWaits.length > 0 && activeTab !== "capabilities" && (
-                <span className="topbar-wait-pill">待确认 ({pendingWaits.length})</span>
+              <div className="stage-title-wrap">
+                <strong className="stage-title">
+                  {activeTab === "capabilities"
+                    ? "Capabilities"
+                    : `Activity · ${activeConv?.title || "当前会话"}`}
+                </strong>
+                {pendingWaits.length > 0 && activeTab !== "capabilities" && (
+                  <span className="topbar-wait-pill">待确认 ({pendingWaits.length})</span>
+                )}
+              </div>
+            </div>
+
+            <div className="stage-topbar-right">
+              {activeTab === "activity" && (
+                <button
+                  type="button"
+                  className={`btn-ghost-sm ${companionOpen ? "active-pill" : ""}`}
+                  onClick={() => setCompanionOpen((v) => !v)}
+                  title="开关伴随与 L3 审计面板 (⌘.)"
+                >
+                  审计 <span className="kbd-inline">⌘.</span>
+                </button>
               )}
             </div>
-          </div>
-
-          <div className="stage-topbar-right">
-            {activeTab === "threads" && activeConvId && (
-              <button
-                type="button"
-                className="btn-ghost-sm"
-                onClick={() => setActiveTab("activity")}
-              >
-                活动流
-              </button>
-            )}
-            <button
-              type="button"
-              className={`btn-ghost-sm ${auditOpen ? "active-pill" : ""}`}
-              onClick={() => setAuditOpen((v) => !v)}
-              title="开关 Layer 3 深度审计抽屉 (⌘.)"
-            >
-              审计 <span className="kbd-inline">⌘.</span>
-            </button>
-          </div>
-        </header>
+          </header>
+        )}
 
         {toast && (
           <div className={`floating-toast ${toast.kind}`}>
@@ -531,6 +538,7 @@ export default function PrineApp() {
             <ChatStage
               agentName={prefs.agentName}
               orbState={orbState}
+              statusLabel={statusLabel}
               entries={entries}
               pendingWaits={pendingWaits}
               isBusy={isBusy}
@@ -538,14 +546,20 @@ export default function PrineApp() {
               streamingThinking={streamingThinking}
               inFlightTools={inFlightTools}
               modelSettings={modelSettings}
+              mcpCatalog={mcpCatalog}
               responseStyle={responseStyle}
               onChangeResponseStyle={setResponseStyle}
               onSubmit={handleSubmit}
               onAbort={handleAbort}
+              onTriggerCompact={handleCompact}
               onResolveWait={handleResolveWait}
               onInspectEntry={inspectEntry}
               onInspectInFlight={inspectInFlight}
               onOpenCapabilities={() => setActiveTab("capabilities")}
+              drawerOpen={drawerOpen}
+              onToggleDrawer={() => setDrawerOpen((v) => !v)}
+              companionOpen={companionOpen}
+              onToggleCompanion={() => setCompanionOpen((v) => !v)}
             />
           )}
 
@@ -580,11 +594,31 @@ export default function PrineApp() {
             />
           )}
 
-          {auditOpen && (
-            <AuditSheet
-              entry={selectedEntry}
-              inFlightTool={selectedInFlight}
-              onClose={() => setAuditOpen(false)}
+          {showCompanion && (
+            <CompanionPanel
+              agentName={prefs.agentName}
+              orbState={orbState}
+              statusLabel={statusLabel}
+              activeTab={companionTab}
+              onSelectTab={setCompanionTab}
+              onClose={() => setCompanionOpen(false)}
+              conversation={activeConv}
+              health={health}
+              modelSettings={modelSettings}
+              mcpCatalog={mcpCatalog}
+              entries={entries}
+              pendingWaits={pendingWaits}
+              inFlightTools={inFlightTools}
+              selectedEntry={selectedEntry}
+              selectedInFlight={selectedInFlight}
+              onInspectEntry={inspectEntry}
+              onInspectInFlight={inspectInFlight}
+              onResolveWait={handleResolveWait}
+              onTriggerCompact={handleCompact}
+              onOpenFullActivity={() => setActiveTab("activity")}
+              onOpenCapabilities={() => setActiveTab("capabilities")}
+              prefs={prefs}
+              onUpdatePrefs={updatePrefs}
             />
           )}
         </div>

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ConversationSummary, HealthResponse, TrajectoryEntry } from "../lib/api";
-import { InFlightTool, formatDuration, summarizeEntryHuman } from "../lib/trajectory";
+import { InFlightTool, deriveUsageStats, formatDuration, summarizeEntryHuman } from "../lib/trajectory";
 
 type Props = {
   conversation: ConversationSummary | null;
@@ -55,59 +55,14 @@ export function ActivityView({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [compacting, setCompacting] = useState(false);
 
-  const derivedUsage = useMemo(() => {
-    let inputUncached = 0;
-    let inputCacheRead = 0;
-    let inputCacheWrite = 0;
-    let outputTokens = 0;
-    let modelCalls = 0;
-    let lastContextTokens = 0;
-
-    for (const e of entries) {
-      const u = e.meta?.usage as Record<string, number> | undefined;
-      if (!u || typeof u !== "object") continue;
-      const iu = Number(u.input_uncached ?? 0);
-      const icr = Number(u.input_cache_read ?? 0);
-      const icw = Number(u.input_cache_write ?? 0);
-      const out = Number(u.output_tokens ?? 0);
-      if (iu + icr + icw + out > 0) {
-        inputUncached += iu;
-        inputCacheRead += icr;
-        inputCacheWrite += icw;
-        outputTokens += out;
-        modelCalls += 1;
-        lastContextTokens = iu + icr + icw;
-      }
-    }
-
-    const totalIn = inputUncached + inputCacheRead + inputCacheWrite;
-    return {
-      totalTokens: totalIn + outputTokens,
-      modelCalls,
-      kvRatio: totalIn > 0 ? inputCacheRead / totalIn : 0,
-      lastContextTokens,
-    };
-  }, [entries]);
-
-  const hasBackendUsage = (conversation?.usage?.model_calls ?? 0) > 0;
-  const usageTotal = conversation?.usage?.total;
-  const totalTokens = hasBackendUsage && usageTotal
-    ? usageTotal.input_uncached +
-      usageTotal.input_cache_read +
-      usageTotal.input_cache_write +
-      usageTotal.output_tokens
-    : derivedUsage.totalTokens;
-  const modelCalls = hasBackendUsage
-    ? (conversation?.usage?.model_calls ?? 0)
-    : derivedUsage.modelCalls;
-  const kvPct = (
-    (hasBackendUsage
-      ? (conversation?.usage?.kv_cache_hit_ratio ?? 0)
-      : derivedUsage.kvRatio) * 100
-  ).toFixed(1);
-  const ctxTokens = hasBackendUsage
-    ? (conversation?.usage?.last_context_tokens ?? 0)
-    : derivedUsage.lastContextTokens;
+  const usageStats = useMemo(
+    () => deriveUsageStats(conversation, entries),
+    [conversation, entries]
+  );
+  const totalTokens = usageStats.totalTokens;
+  const modelCalls = usageStats.modelCalls;
+  const kvPct = (usageStats.kvHitRatio * 100).toFixed(1);
+  const ctxTokens = usageStats.lastContextTokens;
   const blockingLimit = health?.compaction_thresholds?.blocking_tokens ?? 36000;
   const watermarkPct = Math.min(100, Math.round((ctxTokens / Math.max(1, blockingLimit)) * 100));
 

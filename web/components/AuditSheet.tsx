@@ -7,14 +7,15 @@ import { InFlightTool, formatDuration } from "../lib/trajectory";
 type Props = {
   entry: TrajectoryEntry | null;
   inFlightTool: InFlightTool | null;
-  onClose: () => void;
+  onClose?: () => void;
+  embedded?: boolean;
 };
 
 /**
  * Layer 3 (Meta Muse Deep Audit Sheet):
  * Slides in on demand (⌘. or clicking any step/activity row) without cluttering Layer 1.
  */
-export function AuditSheet({ entry, inFlightTool, onClose }: Props) {
+export function AuditSheet({ entry, inFlightTool, onClose, embedded = false }: Props) {
   const [tab, setTab] = useState<"overview" | "raw">("overview");
   const [copied, setCopied] = useState(false);
   const [blob, setBlob] = useState<{
@@ -81,9 +82,9 @@ export function AuditSheet({ entry, inFlightTool, onClose }: Props) {
     }
   }
 
-  return (
-    <aside className="audit-sheet" aria-label="深度审计抽屉">
-      <div className="audit-header">
+  const innerContent = (
+    <>
+      <div className={`audit-header ${embedded ? "embedded" : ""}`}>
         <div className="audit-heading">
           <span className="audit-eyebrow">DEEP AUDIT · LAYER 3</span>
           {inFlightTool && !entry ? (
@@ -101,11 +102,13 @@ export function AuditSheet({ entry, inFlightTool, onClose }: Props) {
           )}
         </div>
 
-        <button type="button" className="icon-ghost-btn" onClick={onClose} aria-label="关闭审计面板">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </button>
+        {!embedded && onClose && (
+          <button type="button" className="icon-ghost-btn" onClick={onClose} aria-label="关闭审计面板">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
       </div>
 
       {!entry && !inFlightTool ? (
@@ -332,6 +335,16 @@ export function AuditSheet({ entry, inFlightTool, onClose }: Props) {
           );
         })()
       )}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="audit-embedded">{innerContent}</div>;
+  }
+
+  return (
+    <aside className="audit-sheet" aria-label="深度审计抽屉">
+      {innerContent}
     </aside>
   );
 }

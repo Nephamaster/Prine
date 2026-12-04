@@ -1,4 +1,4 @@
-import { TrajectoryEntry } from "./api";
+import { ConversationSummary, TrajectoryEntry } from "./api";
 
 export type InFlightTool = {
   tool_call_id: string;
@@ -271,4 +271,224 @@ export function getGreetingByHour(): string {
   if (h < 12) return "早上好，今天想一起推进什么？";
   if (h < 18) return "下午好，随时可以开始。";
   return "晚上好，有什么可以交给我处理？";
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+export function formatShortTime(unixSeconds: number): string {
+  if (!unixSeconds) return "";
+  const d = new Date(unixSeconds * 1000);
+  return d
+    .toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true })
+    .toLowerCase();
+}
+
+export function formatDayBucket(unixSeconds: number): string {
+  if (!unixSeconds) return "Recent";
+  const d = new Date(unixSeconds * 1000);
+  const now = new Date();
+  if (isSameDay(d, now)) return "Today";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (isSameDay(d, yesterday)) return "Yesterday";
+  const diffDays = Math.floor((now.getTime() - d.getTime()) / 86400000);
+  if (diffDays < 7) {
+    return d.toLocaleDateString("en-US", { weekday: "long" });
+  }
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+export function formatChatTimestamp(unixSeconds: number): string {
+  if (!unixSeconds) return "";
+  const d = new Date(unixSeconds * 1000);
+  const bucket = formatDayBucket(unixSeconds);
+  const clock = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
+  return `${bucket} ${clock}`;
+}
+
+export type CompanionMilestone = {
+  id: string;
+  entry: TrajectoryEntry;
+  title: string;
+  detail: string;
+  timeLabel: string;
+  dayBucket: string;
+  status: "ok" | "err" | "wait" | "system";
+  isSystem: boolean;
+};
+
+/**
+ * Distills trajectory entries into clean monochrome Dots × Muse activity milestones
+ * (newest first, grouped by Today / Yesterday / Weekday).
+ */
+export function buildCompanionMilestones(entries: TrajectoryEntry[]): CompanionMilestone[] {
+  const out: CompanionMilestone[] = [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    const p = e.payload || {};
+    const timeLabel = formatShortTime(e.created_at);
+    const dayBucket = formatDayBucket(e.created_at);
+
+    if (e.kind === "tool_result") {
+      const tname = String(p.tool_name || "tool");
+      const dur = typeof e.meta?.duration_ms === "number" ? formatDuration(e.meta.duration_ms) : "";
+      const rawOut = String(p.model_output || "").replace(/\s+/g, " ").trim();
+      out.push({
+        id: e.entry_id,
+        entry: e,
+        title: humanizeToolName(tname),
+        detail: p.is_error
+          ? `执行异常 · ${String(p.error_code || "ERROR")}`
+          : rawOut.slice(0, 84) || (dur ? `已完成 · ${dur}` : "已完成"),
+        timeLabel,
+        dayBucket,
+        status: p.is_error ? "err" : "ok",
+        isSystem: false,
+      });
+    } else if (e.kind === "compaction") {
+      out.push({
+        id: e.entry_id,
+        entry: e,
+        title: "精炼会话上下文",
+        detail: `释放 ${Number(p.saved_tokens ?? 0).toLocaleString()} tokens`,
+        timeLabel,
+        dayBucket,
+        status: "system",
+        isSystem: true,
+      });
+    } else if (e.kind === "policy_decision") {
+      out.push({
+        id: e.entry_id,
+        entry: e,
+        title: `策略审查 · ${humanizeToolName(String(p.tool_name || "tool"))}`,
+        detail: `${String(p.decision || "allow")} (${String(p.risk_level || "low")})`,
+        timeLabel,
+        dayBucket,
+        status: String(p.decision) === "deny" ? "err" : "system",
+        isSystem: true,
+      });
+    } else if (e.kind === "wait") {
+      out.push({
+        id: e.entry_id,
+        entry: e,
+        title: "等待人类确认",
+        detail: String(p.question || humanizeToolName(String(p.tool_name || "action"))).slice(0, 84),
+        timeLabel,
+        dayBucket,
+        status: "wait",
+        isSystem: true,
+      });
+    } else if (e.kind === "wait_resolution") {
+      out.push({
+        id: e.entry_id,
+        entry: e,
+        title: "确认已处理",
+        detail: `决定：${String(p.status || "resolved")}`,
+        timeLabel,
+        dayBucket,
+        status: "ok",
+        isSystem: true,
+      });
+    } else if (e.kind === "memory_distill") {
+      out.push({
+        id: e.entry_id,
+        entry: e,
+        title: "更新长期记忆",
+        detail: `演进 ${Number(p.evergreen_ops ?? 0)} 条记忆槽位`,
+        timeLabel,
+        dayBucket,
+        status: "ok",
+        isSystem: true,
+      });
+    } else if (e.kind === "watchdog") {
+      out.push({
+        id: e.entry_id,
+        entry: e,
+        title: "看门狗守护触发",
+        detail: String(p.event || "watchdog"),
+        timeLabel,
+        dayBucket,
+        status: "err",
+        isSystem: true,
+      });
+    } else if (e.kind === "assistant") {
+      const content = String(p.content || "").replace(/\s+/g, " ").trim();
+      const tcs = Array.isArray(p.tool_calls) ? p.tool_calls : [];
+      if (tcs.length === 0 && content) {
+        const dur = typeof e.meta?.duration_ms === "number" ? formatDuration(e.meta.duration_ms) : "";
+        out.push({
+          id: e.entry_id,
+          entry: e,
+          title: dur ? `完成回复 · ${dur}` : "完成回复",
+          detail: content.slice(0, 84),
+          timeLabel,
+          dayBucket,
+          status: "ok",
+          isSystem: false,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+export type DerivedUsageStats = {
+  totalTokens: number;
+  modelCalls: number;
+  kvHitRatio: number;
+  lastContextTokens: number;
+};
+
+export function deriveUsageStats(
+  conversation: ConversationSummary | null,
+  entries: TrajectoryEntry[]
+): DerivedUsageStats {
+  const hasBackend = (conversation?.usage?.model_calls ?? 0) > 0;
+  if (hasBackend && conversation?.usage?.total) {
+    const t = conversation.usage.total;
+    return {
+      totalTokens: t.input_uncached + t.input_cache_read + t.input_cache_write + t.output_tokens,
+      modelCalls: conversation.usage.model_calls ?? 0,
+      kvHitRatio: conversation.usage.kv_cache_hit_ratio ?? 0,
+      lastContextTokens: conversation.usage.last_context_tokens ?? 0,
+    };
+  }
+
+  let inputUncached = 0;
+  let inputCacheRead = 0;
+  let inputCacheWrite = 0;
+  let outputTokens = 0;
+  let modelCalls = 0;
+  let lastContextTokens = 0;
+
+  for (const e of entries) {
+    const u = e.meta?.usage as Record<string, number> | undefined;
+    if (!u || typeof u !== "object") continue;
+    const iu = Number(u.input_uncached ?? 0);
+    const icr = Number(u.input_cache_read ?? 0);
+    const icw = Number(u.input_cache_write ?? 0);
+    const out = Number(u.output_tokens ?? 0);
+    if (iu + icr + icw + out > 0) {
+      inputUncached += iu;
+      inputCacheRead += icr;
+      inputCacheWrite += icw;
+      outputTokens += out;
+      modelCalls += 1;
+      lastContextTokens = iu + icr + icw;
+    }
+  }
+
+  const totalIn = inputUncached + inputCacheRead + inputCacheWrite;
+  return {
+    totalTokens: totalIn + outputTokens,
+    modelCalls,
+    kvHitRatio: totalIn > 0 ? inputCacheRead / totalIn : 0,
+    lastContextTokens,
+  };
 }
