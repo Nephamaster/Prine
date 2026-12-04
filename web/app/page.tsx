@@ -1,8 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ConversationSummary,
   HealthResponse,
@@ -24,47 +22,34 @@ import {
   triggerAbort,
   triggerCompact,
 } from "../lib/api";
-import { McpCatalogModal } from "../components/McpCatalogModal";
-import { ModelSettingsModal } from "../components/ModelSettingsModal";
-import { InFlightTool, RecordInspector } from "../components/RecordInspector";
-import { TrajectoryView } from "../components/TrajectoryView";
+import {
+  DEFAULT_PREFS,
+  UiPreferences,
+  applyThemeToDocument,
+  loadUiPreferences,
+  saveUiPreferences,
+} from "../lib/theme";
+import { InFlightTool } from "../lib/trajectory";
+import { ActivityView } from "../components/ActivityView";
+import { OrbState } from "../components/AgentOrb";
+import { AuditSheet } from "../components/AuditSheet";
+import { CapabilitiesView } from "../components/CapabilitiesView";
+import { ChatStage } from "../components/ChatStage";
+import { CommandPalette, PaletteAction } from "../components/CommandPalette";
+import { NavTab, Sidebar } from "../components/Sidebar";
 
-const DEFAULT_API_BASE = "/prine-api";
-
-const STARTER_PROMPTS = [
-  {
-    title: "探索工作区",
-    desc: "列出当前目录并总结项目结构",
-    prompt: "列出当前 workspace 目录文件，并简要说明你看到的目录结构。",
-  },
-  {
-    title: "测试 MCP 工具发现",
-    desc: "通过 tool_search 按需激活延迟 MCP 工具",
-    prompt: "请使用 tool_search 搜索可用的 MCP 工具，并告诉我发现了哪些工具。",
-  },
-  {
-    title: "安全编辑与快照回滚",
-    desc: "演示 HITL 审批与写前 Blob 快照机制",
-    prompt: "在 workspace 下新建一个 demo_note.md 文件，写入三行 Prine v2 架构亮点。",
-  },
-  {
-    title: "并行子代理调研",
-    desc: "单步并行派发 delegate_subagent 与三态检查",
-    prompt: "委派一个子代理检查当前工作区，并生成简短报告汇总给我。",
-  },
-];
-
-export default function HomePage() {
-  const [apiBase] = useState(DEFAULT_API_BASE);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+export default function PrineApp() {
+  const [prefs, setPrefs] = useState<UiPreferences>(DEFAULT_PREFS);
+  const [railOpen, setRailOpen] = useState(true);
+  const [activeTab, setActiveTab] = useState<NavTab>("threads");
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [modelSettings, setModelSettings] = useState<ModelSettings | null>(null);
   const [mcpCatalog, setMcpCatalog] = useState<McpCatalogResponse | null>(null);
+
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
-  const [convSearch, setConvSearch] = useState("");
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [activeConv, setActiveConv] = useState<ConversationSummary | null>(null);
 
@@ -73,55 +58,75 @@ export default function HomePage() {
   const [nextBeforeSeq, setNextBeforeSeq] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
 
-  const [viewMode, setViewMode] = useState<"chat" | "trajectory">("chat");
-  const [includeSystem, setIncludeSystem] = useState(true);
   const [selectedEntry, setSelectedEntry] = useState<TrajectoryEntry | null>(null);
   const [selectedInFlight, setSelectedInFlight] = useState<InFlightTool | null>(null);
 
-  const [modelModalOpen, setModelModalOpen] = useState(false);
-  const [mcpModalOpen, setMcpModalOpen] = useState(false);
   const [responseStyle, setResponseStyle] = useState<"natural" | "concise" | "detailed">("natural");
-
   const [streamingText, setStreamingText] = useState("");
   const [streamingThinking, setStreamingThinking] = useState("");
   const [inFlightTools, setInFlightTools] = useState<InFlightTool[]>([]);
-  const [inputText, setInputText] = useState("");
-  const [clarifyInputs, setClarifyInputs] = useState<Record<string, string>>({});
-  const [toast, setToast] = useState<{ kind: "error" | "ok"; text: string } | null>(null);
+  const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-
+  // Hydrate persisted theme, accent & agent name on client
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
+    const loaded = loadUiPreferences();
+    setPrefs(loaded);
+    applyThemeToDocument(loaded.theme, loaded.accent);
+  }, []);
 
-  const showToast = useCallback((kind: "error" | "ok", text: string) => {
+  const updatePrefs = useCallback((patch: Partial<UiPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      applyThemeToDocument(next.theme, next.accent);
+      saveUiPreferences(next);
+      return next;
+    });
+  }, []);
+
+  const flashToast = useCallback((kind: "ok" | "err", text: string) => {
     setToast({ kind, text });
   }, []);
 
-  const refreshMeta = useCallback(async () => {
+  const refreshGlobal = useCallback(async () => {
     try {
-      const [h, listRes, mCfg, mcp] = await Promise.all([
-        fetchHealth(apiBase),
-        listConversations(apiBase),
-        fetchModelSettings(apiBase).catch(() => null),
-        fetchMcpCatalog(apiBase).catch(() => null),
+      const [h, convsRes, mCfg, mcp] = await Promise.all([
+        fetchHealth(),
+        listConversations(),
+        fetchModelSettings().catch(() => null),
+        fetchMcpCatalog().catch(() => null),
       ]);
       setHealth(h);
-      setConversations(listRes.conversations || []);
+      setConversations(convsRes.conversations || []);
       if (mCfg) setModelSettings(mCfg);
       if (mcp) setMcpCatalog(mcp);
-      setActiveConvId((prev) => prev || listRes.conversations[0]?.conversation_id || null);
+      setActiveConvId((prev) => prev || convsRes.conversations[0]?.conversation_id || null);
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : String(err));
+      flashToast("err", err instanceof Error ? err.message : String(err));
     }
-  }, [apiBase, showToast]);
+  }, [flashToast]);
 
   useEffect(() => {
-    void refreshMeta();
-  }, [refreshMeta]);
+    void refreshGlobal();
+  }, [refreshGlobal]);
 
+  // Global keyboard shortcuts: ⌘K (Command Palette) & ⌘. (Audit Sheet)
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === ".") {
+        e.preventDefault();
+        setAuditOpen((v) => !v);
+      } else if (e.key === "Escape") {
+        setPaletteOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Commit-Driven SSE Subscription for active conversation
   useEffect(() => {
     if (!activeConvId) return;
     setStreamingText("");
@@ -130,8 +135,7 @@ export default function HomePage() {
     setSelectedEntry(null);
     setSelectedInFlight(null);
 
-    const unsubscribe = subscribeConversationEvents(
-      apiBase,
+    const unsub = subscribeConversationEvents(
       activeConvId,
       (eventType, data) => {
         if (eventType === "snapshot") {
@@ -213,10 +217,10 @@ export default function HomePage() {
             setStreamingThinking("");
           }
           if (eventType === "wait_created" || eventType === "wait_resolved") {
-            void getConversation(apiBase, activeConvId)
+            void getConversation(activeConvId)
               .then((c) => setActiveConv(c))
               .catch(() => null);
-            void refreshMeta();
+            void refreshGlobal();
           }
           return;
         }
@@ -225,62 +229,114 @@ export default function HomePage() {
           setStreamingText("");
           setStreamingThinking("");
           setInFlightTools([]);
-          void getConversation(apiBase, activeConvId)
+          void getConversation(activeConvId)
             .then((c) => setActiveConv(c))
             .catch(() => null);
-          void refreshMeta();
+          void refreshGlobal();
           return;
         }
 
         if (eventType === "error") {
           const p = (data.payload as { error_code?: string; message?: string }) || {};
-          showToast("error", `${p.error_code || "ERROR"}: ${p.message || "Unknown runtime error"}`);
+          flashToast("err", `${p.error_code || "ERROR"}: ${p.message || "运行时错误"}`);
           setStreamingText("");
           setStreamingThinking("");
           setInFlightTools([]);
-          void getConversation(apiBase, activeConvId)
+          void getConversation(activeConvId)
             .then((c) => setActiveConv(c))
             .catch(() => null);
         }
       },
-      (err) => showToast("error", err.message)
+      (err) => flashToast("err", err.message)
     );
 
-    return unsubscribe;
-  }, [apiBase, activeConvId, refreshMeta, showToast]);
+    return unsub;
+  }, [activeConvId, flashToast, refreshGlobal]);
 
-  useEffect(() => {
-    if (viewMode === "chat") {
-      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [entries.length, streamingText, viewMode]);
-
-  async function handleNewConversation() {
+  async function handleCreateConversation() {
     try {
-      const conv = await createConversation(apiBase, "");
+      const conv = await createConversation("");
       setConversations((prev) => [conv, ...prev]);
       setActiveConvId(conv.conversation_id);
       setActiveConv(conv);
       setEntries([]);
-      setViewMode("chat");
-      textareaRef.current?.focus();
+      setActiveTab("threads");
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : String(err));
+      flashToast("err", err instanceof Error ? err.message : String(err));
     }
   }
 
   async function handleDeleteConversation(cid: string) {
     try {
-      await deleteConversation(apiBase, cid);
-      const remaining = conversations.filter((c) => c.conversation_id !== cid);
-      setConversations(remaining);
+      await deleteConversation(cid);
+      const rest = conversations.filter((c) => c.conversation_id !== cid);
+      setConversations(rest);
       if (activeConvId === cid) {
-        setActiveConvId(remaining[0]?.conversation_id ?? null);
+        setActiveConvId(rest[0]?.conversation_id ?? null);
         setActiveConv(null);
         setEntries([]);
       }
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : String(err));
+      flashToast("err", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleSubmit(text: string, mode: "steer" | "follow_up") {
+    setToast(null);
+    let targetId = activeConvId;
+    if (!targetId) {
+      const created = await createConversation(text.slice(0, 48));
+      setConversations((prev) => [created, ...prev]);
+      setActiveConvId(created.conversation_id);
+      setActiveConv(created);
+      targetId = created.conversation_id;
+    }
+    try {
+      await submitMessage(targetId, {
+        content: text,
+        whenBusy: mode,
+        responseStyle,
+      });
+      setActiveConv((prev) => (prev ? { ...prev, status: "running" } : prev));
+    } catch (err) {
+      flashToast("err", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleAbort() {
+    if (!activeConvId) return;
+    try {
+      await triggerAbort(activeConvId);
+      flashToast("ok", "已中止当前执行。");
+    } catch (err) {
+      flashToast("err", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleCompact() {
+    if (!activeConvId) return;
+    try {
+      const res = await triggerCompact(activeConvId);
+      flashToast("ok", res.compacted ? "上下文区域压缩已完成。" : "当前上下文尚短，无需压缩。");
+    } catch (err) {
+      flashToast("err", err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleResolveWait(
+    wait: WaitRecord,
+    decision: "approve" | "deny" | "answer",
+    opts?: { sessionGrant?: boolean; answer?: string }
+  ) {
+    if (!activeConvId) return;
+    try {
+      await resolveWait(activeConvId, wait.wait_id, {
+        decision,
+        sessionGrant: opts?.sessionGrant,
+        answer: opts?.answer,
+      });
+    } catch (err) {
+      flashToast("err", err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -288,15 +344,15 @@ export default function HomePage() {
     if (!activeConvId || nextBeforeSeq == null || loadingOlder) return;
     setLoadingOlder(true);
     try {
-      const page = await fetchTrajectory(apiBase, activeConvId, {
+      const page = await fetchTrajectory(activeConvId, {
         beforeSeq: nextBeforeSeq,
         limit: 50,
         includeSystem: true,
       });
       setEntries((prev) => {
         const ids = new Set(prev.map((e) => e.entry_id));
-        const prepended = page.entries.filter((e) => !ids.has(e.entry_id));
-        return [...prepended, ...prev].sort((a, b) => a.seq - b.seq);
+        const older = page.entries.filter((e) => !ids.has(e.entry_id));
+        return [...older, ...prev].sort((a, b) => a.seq - b.seq);
       });
       setHasMore(page.has_more);
       setNextBeforeSeq(page.next_before_seq);
@@ -305,730 +361,244 @@ export default function HomePage() {
     }
   }
 
-  async function handleSubmit(mode: "steer" | "follow_up", overrideText?: string) {
-    const text = (overrideText ?? inputText).trim();
-    if (!text) return;
-    setToast(null);
-
-    let targetId = activeConvId;
-    if (!targetId) {
-      const created = await createConversation(apiBase, text.slice(0, 48));
-      setConversations((prev) => [created, ...prev]);
-      setActiveConvId(created.conversation_id);
-      setActiveConv(created);
-      targetId = created.conversation_id;
-    }
-
-    if (overrideText === undefined) setInputText("");
-    try {
-      await submitMessage(apiBase, targetId, {
-        content: text,
-        whenBusy: mode,
-        responseStyle,
-      });
-      setActiveConv((prev) => (prev ? { ...prev, status: "running" } : prev));
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function handleCompact() {
-    if (!activeConvId) return;
-    try {
-      const res = await triggerCompact(apiBase, activeConvId);
-      if (res.compacted) {
-        showToast("ok", "已完成一次 Region-Boundary 上下文压缩。");
-      } else {
-        showToast("ok", "当前上下文较短，无需压缩。");
-      }
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function handleResolveWait(
-    wait: WaitRecord,
-    decision: "approve" | "deny" | "answer",
-    sessionGrant = false
-  ) {
-    if (!activeConvId) return;
-    try {
-      await resolveWait(apiBase, activeConvId, wait.wait_id, {
-        decision,
-        sessionGrant,
-        answer: decision === "answer" ? clarifyInputs[wait.wait_id] || "" : undefined,
-      });
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : String(err));
-    }
-  }
-
   function inspectEntry(e: TrajectoryEntry) {
     setSelectedInFlight(null);
     setSelectedEntry(e);
-    setInspectorOpen(true);
+    setAuditOpen(true);
   }
 
   function inspectInFlight(t: InFlightTool) {
     setSelectedEntry(null);
     setSelectedInFlight(t);
-    setInspectorOpen(true);
+    setAuditOpen(true);
   }
 
-  const filteredConversations = useMemo(() => {
-    const q = convSearch.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter(
-      (c) =>
-        (c.title || "").toLowerCase().includes(q) ||
-        c.conversation_id.toLowerCase().includes(q)
-    );
-  }, [conversations, convSearch]);
-
-  const chatEntries = useMemo(
-    () =>
-      entries.filter(
-        (e) => e.kind === "user" || e.kind === "assistant" || e.kind === "tool_result"
-      ),
-    [entries]
-  );
-
-  const systemEventCount = useMemo(
-    () => entries.filter((e) => !e.model_visible).length,
-    [entries]
-  );
-
-  const usageTotal = activeConv?.usage?.total;
-  const totalTokens = usageTotal
-    ? usageTotal.input_uncached +
-      usageTotal.input_cache_read +
-      usageTotal.input_cache_write +
-      usageTotal.output_tokens
-    : 0;
-  const kvHitPct = ((activeConv?.usage?.kv_cache_hit_ratio ?? 0) * 100).toFixed(1);
-  const ctxTokens = activeConv?.usage?.last_context_tokens ?? 0;
-  const blockingLimit = health?.compaction_thresholds?.blocking_tokens ?? 36000;
-  const watermarkPct = Math.min(100, Math.round((ctxTokens / Math.max(1, blockingLimit)) * 100));
-  const isBusy = activeConv?.status === "running";
   const pendingWaits = activeConv?.pending_waits || [];
+  const isBusy = activeConv?.status === "running";
+  const systemEventCount = useMemo(() => entries.filter((e) => !e.model_visible).length, [entries]);
 
-  const mcpServers = mcpCatalog?.servers || [];
-  const mcpConnected = mcpServers.filter((s) => s.status === "connected").length;
-  const showInspector = inspectorOpen || viewMode === "trajectory";
+  const orbState: OrbState = useMemo(() => {
+    if (pendingWaits.length > 0 || activeConv?.status === "waiting") return "waiting";
+    if (inFlightTools.length > 0) return "working";
+    if (isBusy || streamingThinking || streamingText) return "thinking";
+    if (activeConv?.status === "failed") return "error";
+    return "idle";
+  }, [activeConv?.status, inFlightTools.length, isBusy, pendingWaits.length, streamingText, streamingThinking]);
+
+  const statusLabel = useMemo(() => {
+    if (!health) return "连接后端中…";
+    if (orbState === "waiting") return "等待你的确认";
+    if (orbState === "working") return "正在执行工具";
+    if (orbState === "thinking") return "正在思考回复";
+    if (orbState === "error") return "上次执行异常";
+    return "在线 · 随时待命";
+  }, [health, orbState]);
+
+  const paletteActions = useMemo<PaletteAction[]>(
+    () => [
+      {
+        id: "new_thread",
+        group: "操作",
+        label: "新建对话",
+        run: () => void handleCreateConversation(),
+      },
+      {
+        id: "tab_threads",
+        group: "导航",
+        label: "前往 Threads（对话主轴）",
+        run: () => setActiveTab("threads"),
+      },
+      {
+        id: "tab_activity",
+        group: "导航",
+        label: "前往 Activity（活动与轨迹流）",
+        run: () => setActiveTab("activity"),
+      },
+      {
+        id: "tab_capabilities",
+        group: "导航",
+        label: "前往 Capabilities（模型、MCP 与外观）",
+        run: () => setActiveTab("capabilities"),
+      },
+      {
+        id: "toggle_audit",
+        group: "工具",
+        label: auditOpen ? "关闭深度审计抽屉" : "打开深度审计抽屉",
+        hint: "⌘.",
+        run: () => setAuditOpen((v) => !v),
+      },
+      {
+        id: "toggle_theme",
+        group: "外观",
+        label: prefs.theme === "light" ? "切换深色 Deep Ink 主题" : "切换浅色 Warm Paper 主题",
+        run: () => updatePrefs({ theme: prefs.theme === "light" ? "dark" : "light" }),
+      },
+      {
+        id: "compact_now",
+        group: "上下文",
+        label: "手动精炼当前会话上下文 (/compact)",
+        run: () => void handleCompact(),
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [auditOpen, prefs.theme, activeConvId]
+  );
 
   return (
-    <div className={`studio-shell ${sidebarOpen ? "" : "sidebar-collapsed"}`}>
-      {/* Left Navigation Sidebar */}
-      <aside className="studio-sidebar">
-        <div className="sidebar-brand-bar">
-          <div className="brand-lockup">
-            <span className="brand-mark">F</span>
-            <div className="brand-copy">
-              <strong>Prine Studio</strong>
-              <span>
-                <i className={`dot ${health?.sqlite_ok ? "dot-green" : "dot-amber"}`} />
-                {health ? `${health.profile} · v2` : "连接中..."}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="btn-icon-solid"
-            title="新建会话"
-            onClick={() => void handleNewConversation()}
-          >
-            ＋
-          </button>
-        </div>
+    <div className={`prine-shell ${railOpen ? "" : "rail-hidden"}`}>
+      <Sidebar
+        agentName={prefs.agentName}
+        orbState={orbState}
+        statusLabel={statusLabel}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        conversations={conversations}
+        activeConvId={activeConvId}
+        onSelectConversation={setActiveConvId}
+        onCreateConversation={() => void handleCreateConversation()}
+        onDeleteConversation={(id) => void handleDeleteConversation(id)}
+        health={health}
+        modelSettings={modelSettings}
+        theme={prefs.theme}
+        onToggleTheme={() => updatePrefs({ theme: prefs.theme === "light" ? "dark" : "light" })}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
+        systemEventCount={systemEventCount}
+      />
 
-        <div className="sidebar-search-wrap">
-          <input
-            type="search"
-            className="sidebar-search"
-            value={convSearch}
-            onChange={(e) => setConvSearch(e.target.value)}
-            placeholder="搜索会话..."
-          />
-        </div>
-
-        <div className="conv-list">
-          {filteredConversations.length === 0 ? (
-            <div className="conv-empty">暂无历史会话，点击右上角 ＋ 创建</div>
-          ) : (
-            filteredConversations.map((c) => {
-              const active = c.conversation_id === activeConvId;
-              return (
-                <div
-                  key={c.conversation_id}
-                  className={`conv-item ${active ? "active" : ""}`}
-                  onClick={() => setActiveConvId(c.conversation_id)}
-                >
-                  <div className="conv-item-top">
-                    <span className={`dot dot-status-${c.status}`} />
-                    <span className="conv-title">
-                      {c.title || `会话 ${c.conversation_id.slice(0, 10)}`}
-                    </span>
-                    <button
-                      type="button"
-                      className="conv-del"
-                      title="删除会话"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleDeleteConversation(c.conversation_id);
-                      }}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className="conv-sub">
-                    <span>{c.status}</span>
-                    <span className="num-font">
-                      {new Date(c.updated_at * 1000).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* Bottom Control Cards */}
-        <div className="sidebar-controls">
-          <button
-            type="button"
-            className="control-card"
-            onClick={() => setModelModalOpen(true)}
-          >
-            <div className="control-card-head">
-              <span className="control-label">模型与协议</span>
-              <span
-                className={`dot ${modelSettings?.api_key_configured ? "dot-green" : "dot-amber"}`}
-                title={modelSettings?.api_key_configured ? "API Key 已就绪" : "未检测到 API Key"}
-              />
-            </div>
-            <div className="control-card-val">
-              <strong>{modelSettings?.id || health?.model || "未配置"}</strong>
-              <code>{modelSettings?.resolved_api || health?.model_api || "auto"}</code>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className="control-card"
-            onClick={() => setMcpModalOpen(true)}
-          >
-            <div className="control-card-head">
-              <span className="control-label">MCP 扩展</span>
-              <span className="mono-tag num-font">
-                {mcpConnected}/{mcpServers.length} 在线
-              </span>
-            </div>
-            <div className="control-card-sub">点击查看工具目录与原子热重载</div>
-          </button>
-
-          <div className="sidebar-bottom-bar">
+      <main className="prine-stage">
+        {/* Ultra-minimal Top Bar (Quiet, breathable, zero telemetry clutter on Chat) */}
+        <header className="stage-topbar">
+          <div className="stage-topbar-left">
             <button
               type="button"
-              className="btn-ghost-xs full-w"
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              className="icon-ghost-btn"
+              onClick={() => setRailOpen((v) => !v)}
+              title={railOpen ? "收起侧边栏" : "展开侧边栏"}
+              aria-label="切换侧边栏"
             >
-              {theme === "dark" ? "☀ 切换浅色 Paper" : "☾ 切换深色 Obsidian"}
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Workspace */}
-      <main className="studio-main">
-        {/* Top Precision Telemetry Bar */}
-        <header className="studio-topbar">
-          <div className="topbar-left">
-            <button
-              type="button"
-              className="icon-btn"
-              title={sidebarOpen ? "收起侧栏" : "展开侧栏"}
-              onClick={() => setSidebarOpen((v) => !v)}
-            >
-              ☰
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
+                <rect x="2.5" y="3.5" width="15" height="13" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M7.5 3.5v13" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
             </button>
 
-            <div className="segmented-nav">
-              <button
-                type="button"
-                className={viewMode === "chat" ? "active" : ""}
-                onClick={() => setViewMode("chat")}
-              >
-                Chat 对话
-              </button>
-              <button
-                type="button"
-                className={viewMode === "trajectory" ? "active" : ""}
-                onClick={() => setViewMode("trajectory")}
-              >
-                Trajectory DevTools
-                {systemEventCount > 0 && (
-                  <span className="nav-badge num-font">{systemEventCount}</span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          <div className="topbar-metrics">
-            <div className="metric-pill" title="本会话累计消耗 Token">
-              <span>Tokens</span>
-              <strong className="num-font">{totalTokens.toLocaleString()}</strong>
-            </div>
-            <div className="metric-pill" title="Prompt Prefix KV Cache 命中率">
-              <span>KV Cache</span>
-              <strong className="num-font text-green">{kvHitPct}%</strong>
-            </div>
-            <div className="metric-pill watermark-pill" title={`当前上下文约 ${ctxTokens} / ${blockingLimit} tokens`}>
-              <span>Ctx {watermarkPct}%</span>
-              <div className="watermark-track">
-                <div className="watermark-fill" style={{ width: `${watermarkPct}%` }} />
-              </div>
-            </div>
-            <div className="metric-pill" title="当前命令沙箱模式">
-              <span>Sandbox</span>
-              <code>{activeConv?.sandbox_mode || health?.sandbox_mode || "auto"}</code>
-            </div>
-
-            <div className="topbar-actions">
-              {activeConvId && (
-                <button
-                  type="button"
-                  className="btn-ghost-xs"
-                  onClick={() => void handleCompact()}
-                >
-                  /compact
-                </button>
+            <div className="stage-title-wrap">
+              <strong className="stage-title">
+                {activeTab === "capabilities"
+                  ? "Capabilities"
+                  : activeTab === "activity"
+                    ? `Activity · ${activeConv?.title || "当前会话"}`
+                    : activeConv?.title || "新对话"}
+              </strong>
+              {pendingWaits.length > 0 && activeTab !== "capabilities" && (
+                <span className="topbar-wait-pill">待确认 ({pendingWaits.length})</span>
               )}
+            </div>
+          </div>
+
+          <div className="stage-topbar-right">
+            {activeTab === "threads" && activeConvId && (
               <button
                 type="button"
-                className={`btn-ghost-xs ${showInspector ? "active-outline" : ""}`}
-                onClick={() => setInspectorOpen((v) => !v)}
+                className="btn-ghost-sm"
+                onClick={() => setActiveTab("activity")}
               >
-                Inspector
+                活动流
               </button>
-            </div>
+            )}
+            <button
+              type="button"
+              className={`btn-ghost-sm ${auditOpen ? "active-pill" : ""}`}
+              onClick={() => setAuditOpen((v) => !v)}
+              title="开关 Layer 3 深度审计抽屉 (⌘.)"
+            >
+              审计 <span className="kbd-inline">⌘.</span>
+            </button>
           </div>
         </header>
 
         {toast && (
-          <div className={`toast-bar ${toast.kind === "error" ? "toast-err" : "toast-ok"}`}>
+          <div className={`floating-toast ${toast.kind}`}>
             <span>{toast.text}</span>
-            <button type="button" className="icon-btn" onClick={() => setToast(null)}>
+            <button type="button" className="icon-ghost-btn" onClick={() => setToast(null)}>
               ✕
             </button>
           </div>
         )}
 
-        <div className="studio-stage">
-          {viewMode === "chat" ? (
-            <section className="chat-stage">
-              <div className="chat-scroll">
-                <div className="chat-column">
-                  {chatEntries.length === 0 && !streamingText && !streamingThinking && inFlightTools.length === 0 ? (
-                    <div className="welcome-hero">
-                      <div className="hero-badge">PRINE NEXT · DURABLE MICROKERNEL</div>
-                      <h1>准备好开始协作</h1>
-                      <p>
-                        当前模型{" "}
-                        <button
-                          type="button"
-                          className="inline-link-chip"
-                          onClick={() => setModelModalOpen(true)}
-                        >
-                          {modelSettings?.id || health?.model || "未配置"} ·{" "}
-                          {modelSettings?.resolved_api || health?.model_api || "auto"}
-                        </button>
-                        ，支持多协议热切换、原生审批门控与实时轨迹检视。
-                      </p>
+        <div className="stage-workspace">
+          {activeTab === "threads" && (
+            <ChatStage
+              agentName={prefs.agentName}
+              orbState={orbState}
+              entries={entries}
+              pendingWaits={pendingWaits}
+              isBusy={isBusy}
+              streamingText={streamingText}
+              streamingThinking={streamingThinking}
+              inFlightTools={inFlightTools}
+              modelSettings={modelSettings}
+              responseStyle={responseStyle}
+              onChangeResponseStyle={setResponseStyle}
+              onSubmit={handleSubmit}
+              onAbort={handleAbort}
+              onResolveWait={handleResolveWait}
+              onInspectEntry={inspectEntry}
+              onInspectInFlight={inspectInFlight}
+              onOpenCapabilities={() => setActiveTab("capabilities")}
+            />
+          )}
 
-                      <div className="starter-grid">
-                        {STARTER_PROMPTS.map((item) => (
-                          <button
-                            key={item.title}
-                            type="button"
-                            className="starter-card"
-                            onClick={() => void handleSubmit("follow_up", item.prompt)}
-                          >
-                            <strong>{item.title}</strong>
-                            <span>{item.desc}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      {chatEntries.map((e) => {
-                        if (e.kind === "user") {
-                          return (
-                            <div key={e.entry_id} className="msg-row msg-row-user">
-                              <div className="user-bubble">
-                                {e.payload.mode === "steer" && (
-                                  <span className="steer-tag">STEER</span>
-                                )}
-                                <div className="user-text">{String(e.payload.content || "")}</div>
-                              </div>
-                            </div>
-                          );
-                        }
-
-                        if (e.kind === "assistant") {
-                          const thinking = String(e.payload.thinking || "");
-                          const content = String(e.payload.content || "");
-                          const tcs =
-                            (e.payload.tool_calls as Array<{ call_id: string; name: string }>) || [];
-                          const dur =
-                            typeof e.meta?.duration_ms === "number"
-                              ? `${(e.meta.duration_ms / 1000).toFixed(2)}s`
-                              : null;
-
-                          return (
-                            <article key={e.entry_id} className="msg-row msg-row-assistant">
-                              <div className="assistant-avatar">F</div>
-                              <div className="assistant-body">
-                                <div className="assistant-meta">
-                                  <strong>Prine</strong>
-                                  {dur && <span className="num-font muted-copy">{dur}</span>}
-                                  <button
-                                    type="button"
-                                    className="meta-inspect-btn"
-                                    onClick={() => inspectEntry(e)}
-                                  >
-                                    #{e.seq} 检视
-                                  </button>
-                                </div>
-
-                                {thinking && (
-                                  <details className="thinking-disclosure">
-                                    <summary>思考过程 (Reasoning)</summary>
-                                    <pre>{thinking}</pre>
-                                  </details>
-                                )}
-
-                                {tcs.length > 0 && (
-                                  <div className="tool-chip-strip">
-                                    {tcs.map((tc) => (
-                                      <span key={tc.call_id} className="tool-call-pill">
-                                        ⚙ {tc.name}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-
-                                {content && (
-                                  <div className="markdown-prose">
-                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                      {content}
-                                    </ReactMarkdown>
-                                  </div>
-                                )}
-                              </div>
-                            </article>
-                          );
-                        }
-
-                        if (e.kind === "tool_result") {
-                          const isErr = Boolean(e.payload.is_error);
-                          return (
-                            <div key={e.entry_id} className="tool-result-row">
-                              <button
-                                type="button"
-                                className={`tool-result-pill ${isErr ? "err" : ""}`}
-                                onClick={() => inspectEntry(e)}
-                              >
-                                <span className={`tool-state-icon ${isErr ? "err" : "ok"}`}>
-                                  {isErr ? "✕" : "✓"}
-                                </span>
-                                <strong>{String(e.payload.tool_name || "tool")}</strong>
-                                {typeof e.meta?.duration_ms === "number" && (
-                                  <span className="num-font muted-copy">
-                                    {e.meta.duration_ms.toFixed(0)}ms
-                                  </span>
-                                )}
-                                {Boolean(e.payload.blob_ref) && (
-                                  <code className="ref-tag">$ref:{String(e.payload.blob_ref)}</code>
-                                )}
-                                <span className="pill-arrow">→</span>
-                              </button>
-                            </div>
-                          );
-                        }
-
-                        return null;
-                      })}
-
-                      {(streamingThinking || streamingText || inFlightTools.length > 0) && (
-                        <article className="msg-row msg-row-assistant">
-                          <div className="assistant-avatar streaming-avatar">F</div>
-                          <div className="assistant-body">
-                            <div className="assistant-meta">
-                              <strong>Prine</strong>
-                              <span className="streaming-label">生成中...</span>
-                            </div>
-
-                            {streamingThinking && (
-                              <details className="thinking-disclosure" open>
-                                <summary>正在深度思考...</summary>
-                                <pre>{streamingThinking}</pre>
-                              </details>
-                            )}
-
-                            {inFlightTools.length > 0 && (
-                              <div className="tool-chip-strip">
-                                {inFlightTools.map((t) => (
-                                  <button
-                                    key={t.tool_call_id}
-                                    type="button"
-                                    className="tool-call-pill running"
-                                    onClick={() => inspectInFlight(t)}
-                                  >
-                                    <span className="pulse-dot" />
-                                    {t.tool_name}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-
-                            {streamingText && (
-                              <div className="markdown-prose">
-                                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                  {streamingText}
-                                </ReactMarkdown>
-                              </div>
-                            )}
-                          </div>
-                        </article>
-                      )}
-                    </>
-                  )}
-
-                  {/* Durable Wait HITL Governance Cards */}
-                  {pendingWaits.map((w) => {
-                    const allowGrant = Boolean(w.payload?.allow_session_grant);
-                    const options = Array.isArray(w.payload?.options)
-                      ? (w.payload.options as string[])
-                      : [];
-                    const risk = String(
-                      (w.payload?.payload as Record<string, unknown> | undefined)?.risk_level ||
-                        w.payload?.risk_level ||
-                        "medium"
-                    ).toUpperCase();
-                    return (
-                      <div key={w.wait_id} className="hitl-card">
-                        <div className="hitl-head">
-                          <span className="status-chip chip-amber">
-                            {w.kind.toUpperCase()} · {risk}
-                          </span>
-                          <code>{String(w.payload?.tool_name || "")}</code>
-                        </div>
-                        <p className="hitl-question">{String(w.payload?.question || "")}</p>
-                        {w.kind === "clarification" ? (
-                          <div className="hitl-clarify">
-                            {options.length > 0 && (
-                              <div className="option-strip">
-                                {options.map((opt) => (
-                                  <button
-                                    key={opt}
-                                    type="button"
-                                    className="btn-ghost-xs"
-                                    onClick={() =>
-                                      setClarifyInputs((p) => ({ ...p, [w.wait_id]: opt }))
-                                    }
-                                  >
-                                    {opt}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                            <div className="clarify-row">
-                              <input
-                                type="text"
-                                value={clarifyInputs[w.wait_id] || ""}
-                                onChange={(e) =>
-                                  setClarifyInputs((p) => ({ ...p, [w.wait_id]: e.target.value }))
-                                }
-                                placeholder="输入澄清答复..."
-                              />
-                              <button
-                                type="button"
-                                className="btn-primary-sm"
-                                onClick={() => void handleResolveWait(w, "answer")}
-                              >
-                                提交回答
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="hitl-actions">
-                            <button
-                              type="button"
-                              className="btn-approve"
-                              onClick={() => void handleResolveWait(w, "approve", false)}
-                            >
-                              ✓ 批准本次
-                            </button>
-                            {allowGrant && (
-                              <button
-                                type="button"
-                                className="btn-grant"
-                                onClick={() => void handleResolveWait(w, "approve", true)}
-                              >
-                                ⚡ 本会话同类放行
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="btn-deny"
-                              onClick={() => void handleResolveWait(w, "deny", false)}
-                            >
-                              ✕ 拒绝
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-
-                  <div ref={chatEndRef} />
-                </div>
-              </div>
-
-              {/* Floating Studio Composer */}
-              <div className="composer-dock">
-                <div className="composer-card">
-                  <textarea
-                    ref={textareaRef}
-                    rows={2}
-                    value={inputText}
-                    onChange={(e) => setInputText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        void handleSubmit(isBusy ? "steer" : "follow_up");
-                      }
-                    }}
-                    placeholder={
-                      isBusy
-                        ? "任务运行中：Enter 实时 Steer 纠偏，或点击 Follow-up 排队..."
-                        : "向 Prine 发送任务指令（Enter 发送 · Shift+Enter 换行）..."
-                    }
-                  />
-
-                  <div className="composer-bar">
-                    <div className="composer-bar-left">
-                      <select
-                        className="composer-select"
-                        value={responseStyle}
-                        title="回答风格"
-                        onChange={(e) =>
-                          setResponseStyle(e.target.value as "natural" | "concise" | "detailed")
-                        }
-                      >
-                        <option value="natural">风格 · 自然</option>
-                        <option value="concise">风格 · 精简</option>
-                        <option value="detailed">风格 · 详细</option>
-                      </select>
-
-                      <button
-                        type="button"
-                        className="composer-model-btn"
-                        onClick={() => setModelModalOpen(true)}
-                      >
-                        {modelSettings?.id || health?.model || "配置模型"}
-                      </button>
-                    </div>
-
-                    <div className="composer-bar-right">
-                      {isBusy ? (
-                        <>
-                          <button
-                            type="button"
-                            className="btn-grant"
-                            onClick={() => void handleSubmit("steer")}
-                          >
-                            Steer 纠偏
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            onClick={() => void handleSubmit("follow_up")}
-                          >
-                            Follow-up
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-deny"
-                            onClick={() => activeConvId && void triggerAbort(apiBase, activeConvId)}
-                          >
-                            Abort
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn-send"
-                          disabled={!inputText.trim()}
-                          onClick={() => void handleSubmit("follow_up")}
-                        >
-                          发送 ↵
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-          ) : (
-            <TrajectoryView
+          {activeTab === "activity" && (
+            <ActivityView
+              conversation={activeConv}
+              health={health}
               entries={entries}
               inFlightTools={inFlightTools}
               hasMore={hasMore}
               loadingOlder={loadingOlder}
-              includeSystem={includeSystem}
               selectedEntryId={selectedEntry?.entry_id ?? null}
-              onToggleSystem={setIncludeSystem}
               onLoadOlder={() => void handleLoadOlder()}
               onSelectEntry={inspectEntry}
               onSelectInFlight={inspectInFlight}
+              onTriggerCompact={handleCompact}
             />
           )}
 
-          {showInspector && (
-            <RecordInspector
-              apiBase={apiBase}
+          {activeTab === "capabilities" && (
+            <CapabilitiesView
+              prefs={prefs}
+              onUpdatePrefs={updatePrefs}
+              health={health}
+              modelSettings={modelSettings}
+              mcpCatalog={mcpCatalog}
+              onModelSaved={(updated) => {
+                setModelSettings(updated);
+                void refreshGlobal();
+              }}
+              onMcpUpdated={(cat) => setMcpCatalog(cat)}
+            />
+          )}
+
+          {auditOpen && (
+            <AuditSheet
               entry={selectedEntry}
               inFlightTool={selectedInFlight}
-              onClose={() => {
-                setSelectedEntry(null);
-                setSelectedInFlight(null);
-                setInspectorOpen(false);
-              }}
+              onClose={() => setAuditOpen(false)}
             />
           )}
         </div>
       </main>
 
-      <ModelSettingsModal
-        apiBase={apiBase}
-        open={modelModalOpen}
-        onClose={() => setModelModalOpen(false)}
-        onSaved={(updated) => {
-          setModelSettings(updated);
-          void refreshMeta();
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        conversations={conversations}
+        actions={paletteActions}
+        onSelectConversation={(id) => {
+          setActiveConvId(id);
+          setActiveTab("threads");
         }}
-      />
-
-      <McpCatalogModal
-        apiBase={apiBase}
-        open={mcpModalOpen}
-        onClose={() => setMcpModalOpen(false)}
-        onReloaded={(cat) => setMcpCatalog(cat)}
       />
     </div>
   );

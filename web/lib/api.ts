@@ -137,15 +137,20 @@ export type McpCatalogResponse = {
     status: string;
     transport?: string;
     tool_count?: number;
+    consecutive_failures?: number;
     last_error?: string | null;
   }>;
   tools: Array<{
     name: string;
+    remote_name?: string;
     server: string;
+    risk_level?: string;
     deferred: boolean;
     drifted?: boolean;
   }>;
 };
+
+export const DEFAULT_API_BASE = "/prine-api";
 
 function endpoint(apiBase: string, path: string): string {
   return `${apiBase.replace(/\/$/, "")}${path}`;
@@ -159,19 +164,19 @@ async function parseJson<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function fetchHealth(apiBase: string): Promise<HealthResponse> {
+export async function fetchHealth(apiBase = DEFAULT_API_BASE): Promise<HealthResponse> {
   return parseJson(await fetch(endpoint(apiBase, "/api/v1/health"), { cache: "no-store" }));
 }
 
-export async function fetchModelSettings(apiBase: string): Promise<ModelSettings> {
+export async function fetchModelSettings(apiBase = DEFAULT_API_BASE): Promise<ModelSettings> {
   return parseJson(
     await fetch(endpoint(apiBase, "/api/v1/settings/model"), { cache: "no-store" })
   );
 }
 
 export async function updateModelSettings(
-  apiBase: string,
-  payload: UpdateModelSettingsPayload
+  payload: UpdateModelSettingsPayload,
+  apiBase = DEFAULT_API_BASE
 ): Promise<ModelSettings> {
   return parseJson(
     await fetch(endpoint(apiBase, "/api/v1/settings/model"), {
@@ -182,11 +187,16 @@ export async function updateModelSettings(
   );
 }
 
-export async function listConversations(apiBase: string): Promise<{ conversations: ConversationSummary[] }> {
+export async function listConversations(
+  apiBase = DEFAULT_API_BASE
+): Promise<{ conversations: ConversationSummary[] }> {
   return parseJson(await fetch(endpoint(apiBase, "/api/v1/conversations"), { cache: "no-store" }));
 }
 
-export async function createConversation(apiBase: string, title = ""): Promise<ConversationSummary> {
+export async function createConversation(
+  title = "",
+  apiBase = DEFAULT_API_BASE
+): Promise<ConversationSummary> {
   return parseJson(
     await fetch(endpoint(apiBase, "/api/v1/conversations"), {
       method: "POST",
@@ -196,7 +206,10 @@ export async function createConversation(apiBase: string, title = ""): Promise<C
   );
 }
 
-export async function getConversation(apiBase: string, convId: string): Promise<ConversationSummary> {
+export async function getConversation(
+  convId: string,
+  apiBase = DEFAULT_API_BASE
+): Promise<ConversationSummary> {
   return parseJson(
     await fetch(endpoint(apiBase, `/api/v1/conversations/${encodeURIComponent(convId)}`), {
       cache: "no-store",
@@ -204,7 +217,10 @@ export async function getConversation(apiBase: string, convId: string): Promise<
   );
 }
 
-export async function deleteConversation(apiBase: string, convId: string): Promise<void> {
+export async function deleteConversation(
+  convId: string,
+  apiBase = DEFAULT_API_BASE
+): Promise<void> {
   await parseJson(
     await fetch(endpoint(apiBase, `/api/v1/conversations/${encodeURIComponent(convId)}`), {
       method: "DELETE",
@@ -213,9 +229,9 @@ export async function deleteConversation(apiBase: string, convId: string): Promi
 }
 
 export async function fetchTrajectory(
-  apiBase: string,
   convId: string,
-  opts: { beforeSeq?: number | null; limit?: number; includeSystem?: boolean } = {}
+  opts: { beforeSeq?: number | null; limit?: number; includeSystem?: boolean } = {},
+  apiBase = DEFAULT_API_BASE
 ): Promise<TrajectoryPage> {
   const params = new URLSearchParams();
   if (opts.beforeSeq != null) params.set("before_seq", String(opts.beforeSeq));
@@ -223,38 +239,49 @@ export async function fetchTrajectory(
   params.set("include_system", String(opts.includeSystem ?? true));
   return parseJson(
     await fetch(
-      endpoint(apiBase, `/api/v1/conversations/${encodeURIComponent(convId)}/trajectory?${params.toString()}`),
+      endpoint(
+        apiBase,
+        `/api/v1/conversations/${encodeURIComponent(convId)}/trajectory?${params.toString()}`
+      ),
       { cache: "no-store" }
     )
   );
 }
 
 export async function submitMessage(
-  apiBase: string,
   convId: string,
   payload: {
     content: string;
     requestId?: string;
     whenBusy?: "steer" | "follow_up" | "reject";
     responseStyle?: "natural" | "concise" | "detailed";
-  }
+  },
+  apiBase = DEFAULT_API_BASE
 ): Promise<Record<string, unknown>> {
+  const reqId =
+    payload.requestId ||
+    (typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`
+      : `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+
   return parseJson(
-    await fetch(endpoint(apiBase, `/api/v1/conversations/${encodeURIComponent(convId)}/submissions`), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        content: payload.content,
-        request_id: payload.requestId,
-        when_busy: payload.whenBusy ?? "follow_up",
-        response_style: payload.responseStyle,
-      }),
-    })
+    await fetch(
+      endpoint(apiBase, `/api/v1/conversations/${encodeURIComponent(convId)}/submissions`),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: payload.content,
+          request_id: reqId,
+          when_busy: payload.whenBusy ?? "follow_up",
+          response_style: payload.responseStyle,
+        }),
+      }
+    )
   );
 }
 
 export async function resolveWait(
-  apiBase: string,
   convId: string,
   waitId: string,
   payload: {
@@ -262,7 +289,8 @@ export async function resolveWait(
     sessionGrant?: boolean;
     answer?: string;
     comment?: string;
-  }
+  },
+  apiBase = DEFAULT_API_BASE
 ): Promise<WaitRecord> {
   return parseJson(
     await fetch(
@@ -284,7 +312,10 @@ export async function resolveWait(
   );
 }
 
-export async function triggerCompact(apiBase: string, convId: string): Promise<Record<string, unknown>> {
+export async function triggerCompact(
+  convId: string,
+  apiBase = DEFAULT_API_BASE
+): Promise<Record<string, unknown>> {
   return parseJson(
     await fetch(endpoint(apiBase, `/api/v1/conversations/${encodeURIComponent(convId)}/compact`), {
       method: "POST",
@@ -294,7 +325,10 @@ export async function triggerCompact(apiBase: string, convId: string): Promise<R
   );
 }
 
-export async function triggerAbort(apiBase: string, convId: string): Promise<Record<string, unknown>> {
+export async function triggerAbort(
+  convId: string,
+  apiBase = DEFAULT_API_BASE
+): Promise<Record<string, unknown>> {
   return parseJson(
     await fetch(endpoint(apiBase, `/api/v1/conversations/${encodeURIComponent(convId)}/abort`), {
       method: "POST",
@@ -303,24 +337,25 @@ export async function triggerAbort(apiBase: string, convId: string): Promise<Rec
 }
 
 export async function fetchBlobSlice(
-  apiBase: string,
   refId: string,
   offset = 0,
-  limit = 6000
+  limit = 6000,
+  apiBase = DEFAULT_API_BASE
 ): Promise<BlobSliceResponse> {
   const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
   return parseJson(
-    await fetch(endpoint(apiBase, `/api/v1/blobs/${encodeURIComponent(refId)}?${params.toString()}`), {
-      cache: "no-store",
-    })
+    await fetch(
+      endpoint(apiBase, `/api/v1/blobs/${encodeURIComponent(refId)}?${params.toString()}`),
+      { cache: "no-store" }
+    )
   );
 }
 
-export async function fetchMcpCatalog(apiBase: string): Promise<McpCatalogResponse> {
+export async function fetchMcpCatalog(apiBase = DEFAULT_API_BASE): Promise<McpCatalogResponse> {
   return parseJson(await fetch(endpoint(apiBase, "/api/v1/mcp/catalog"), { cache: "no-store" }));
 }
 
-export async function reloadMcp(apiBase: string): Promise<Record<string, unknown>> {
+export async function reloadMcp(apiBase = DEFAULT_API_BASE): Promise<Record<string, unknown>> {
   return parseJson(
     await fetch(endpoint(apiBase, "/api/v1/mcp/reload"), {
       method: "POST",
@@ -331,65 +366,76 @@ export async function reloadMcp(apiBase: string): Promise<Record<string, unknown
 export type StreamEventHandler = (eventType: string, data: Record<string, unknown>) => void;
 
 export function subscribeConversationEvents(
-  apiBase: string,
   convId: string,
   onEvent: StreamEventHandler,
-  onError?: (err: Error) => void
+  onError?: (err: Error) => void,
+  apiBase = DEFAULT_API_BASE
 ): () => void {
   const controller = new AbortController();
+  let attempt = 0;
 
-  void (async () => {
-    try {
-      const res = await fetch(
-        endpoint(apiBase, `/api/v1/conversations/${encodeURIComponent(convId)}/events`),
-        {
-          method: "GET",
-          headers: { Accept: "text/event-stream" },
-          cache: "no-store",
-          signal: controller.signal,
+  const connect = async () => {
+    while (!controller.signal.aborted) {
+      try {
+        const res = await fetch(
+          endpoint(apiBase, `/api/v1/conversations/${encodeURIComponent(convId)}/events`),
+          {
+            method: "GET",
+            headers: { Accept: "text/event-stream" },
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+        if (!res.ok || !res.body) {
+          throw new Error(`SSE 连接失败 (HTTP ${res.status})`);
         }
-      );
-      if (!res.ok || !res.body) {
-        throw new Error(`SSE connection failed: HTTP ${res.status}`);
-      }
+        attempt = 0;
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const frames = buffer.split("\n\n");
-        buffer = frames.pop() ?? "";
+        while (!controller.signal.aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() ?? "";
 
-        for (const frame of frames) {
-          const lines = frame.split("\n");
-          let evName = "";
-          const dataLines: string[] = [];
-          for (const line of lines) {
-            if (line.startsWith("event:")) {
-              evName = line.slice(6).trim();
-            } else if (line.startsWith("data:")) {
-              dataLines.push(line.slice(5).trim());
+          for (const frame of frames) {
+            const lines = frame.split("\n");
+            let evName = "";
+            const dataLines: string[] = [];
+            for (const line of lines) {
+              if (line.startsWith("event:")) {
+                evName = line.slice(6).trim();
+              } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).trim());
+              }
+            }
+            if (!evName || dataLines.length === 0) continue;
+            try {
+              const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+              onEvent(evName, parsed);
+            } catch {
+              // ignore heartbeat or malformed partial chunk
             }
           }
-          if (!evName || dataLines.length === 0) continue;
-          try {
-            const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
-            onEvent(evName, parsed);
-          } catch {
-            // ignore malformed heartbeat or partial frame
-          }
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        attempt += 1;
+        if (attempt === 1 && onError) {
+          onError(err instanceof Error ? err : new Error(String(err)));
         }
       }
-    } catch (err) {
-      if (!controller.signal.aborted && onError) {
-        onError(err instanceof Error ? err : new Error(String(err)));
-      }
-    }
-  })();
 
+      if (controller.signal.aborted) return;
+      const delay = Math.min(8000, 600 * Math.pow(1.8, Math.min(attempt, 5)));
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  };
+
+  void connect();
   return () => controller.abort();
 }
