@@ -60,7 +60,7 @@ class EvalTrace:
 def extract_trace_from_trajectory(
     entries: list[dict[str, Any]]
 ) -> tuple[list[ToolTrace], list[dict[str, Any]]]:
-    """Extract structured tool traces and system behavior records from FalcoHarness.get_trajectory()."""
+    """Extract structured tool traces and system behavior records from PrineHarness.get_trajectory()."""
     calls_by_id: dict[str, ToolTrace] = {}
     ordered: list[ToolTrace] = []
     system_events: list[dict[str, Any]] = []

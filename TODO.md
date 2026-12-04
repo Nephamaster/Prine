@@ -6,27 +6,27 @@
 
 ## 一、项目总览
 
-### *你用一句话介绍 FalcoAgent，它和普通 ChatBot / ReAct Agent demo 的核心区别是什么？*
-  FalcoAgent 本质上不是一个单体对话模型，而是一个面向复杂任务的 Agent 系统框架。它在架构上引入了多 Agent 协作（由 secretary 负责任务路由与调度）、分层记忆体系（短期上下文 + daily + evergreen 长期记忆）、工程化 RAG 管线，以及内置的评测与 trace 机制。相比普通 ChatBot 或 ReAct demo 只是在单轮或短上下文里做“思考-调用工具-回答”，FalcoAgent 更关注任务级执行能力、长期状态管理以及系统可评估性。
+### *你用一句话介绍 PrineAgent，它和普通 ChatBot / ReAct Agent demo 的核心区别是什么？*
+  PrineAgent 本质上不是一个单体对话模型，而是一个面向复杂任务的 Agent 系统框架。它在架构上引入了多 Agent 协作（由 secretary 负责任务路由与调度）、分层记忆体系（短期上下文 + daily + evergreen 长期记忆）、工程化 RAG 管线，以及内置的评测与 trace 机制。相比普通 ChatBot 或 ReAct demo 只是在单轮或短上下文里做“思考-调用工具-回答”，PrineAgent 更关注任务级执行能力、长期状态管理以及系统可评估性。
   核心差异总结：
-  普通 ChatBot / ReAct 的本质是“单 Agent + prompt 驱动的推理循环”，而 FalcoAgent 是“调度型 Agent 系统”，核心区别在三点：
+  普通 ChatBot / ReAct 的本质是“单 Agent + prompt 驱动的推理循环”，而 PrineAgent 是“调度型 Agent 系统”，核心区别在三点：
   **从单体推理 → 多角色协作（router + worker）**
   **从无状态对话 → 分层持久化记忆**
   **从demo级调用 → 可评测、可演化的工程系统**
   加一句拔高（加分项）
-  可以把 ReAct 看成 FalcoAgent 的一个子能力，而 FalcoAgent 解决的是“如何把这种能力组织成一个可长期运行、可扩展、可优化的系统”。
+  可以把 ReAct 看成 PrineAgent 的一个子能力，而 PrineAgent 解决的是“如何把这种能力组织成一个可长期运行、可扩展、可优化的系统”。
 
 ### *你为什么把它定位成“个人 AI 秘书”，而不是“Agent 框架”或“RAG 应用”？*
 ### *这个项目的核心技术难点是什么？如果只能选 3 个，你会选哪些？*
 ### *你简历里写“端到端智能体架构”，端到端具体指哪几层？*
-### *FalcoAgent 当前最接近产品化的部分是什么？最不像产品、还偏 demo 的部分是什么？*
+### *PrineAgent 当前最接近产品化的部分是什么？最不像产品、还偏 demo 的部分是什么？*
 ### *如果面向真实用户上线，你认为第一个会暴露的问题是什么？*
 
 ## 二、Agent 编排与 LangGraph
 
 ### *为什么选择 LangGraph，而不是自己写一个 while-loop ReAct？*
   因为我的目标不是写一个单轮 ReAct demo，而是做一个可恢复、可扩展、可观测的 Agent 执行框架。
-  如果只是“模型思考、调用工具、再继续思考”，while-loop 确实够用。但 FalcoAgent 里面有多 Agent 调度、工具调用、RAG、记忆写入、人工介入、trace 和评测等环节，这些节点之间存在明确的状态流转关系。LangGraph 更适合把这些流程建模成 **StateGraph**：每个节点负责一个确定职责，边负责路由，状态集中管理。
+  如果只是“模型思考、调用工具、再继续思考”，while-loop 确实够用。但 PrineAgent 里面有多 Agent 调度、工具调用、RAG、记忆写入、人工介入、trace 和评测等环节，这些节点之间存在明确的状态流转关系。LangGraph 更适合把这些流程建模成 **StateGraph**：每个节点负责一个确定职责，边负责路由，状态集中管理。
   核心原因有三个。
   第一，LangGraph 对状态管理更清晰。while-loop 里上下文、工具结果、记忆、错误信息容易堆在一个大变量里，后期很难维护；LangGraph 可以把 thread state、messages、tool results、memory candidates 等结构化保存和传递。
   第二，LangGraph 天然支持中断和恢复。比如需要人工确认高风险操作、补充缺失信息，或者工具执行失败后重试，while-loop 需要自己设计 checkpoint、resume、pending state；LangGraph 的 checkpointer 和 interrupt/resume 机制更适合这类长任务 Agent。
@@ -36,7 +36,7 @@
 ### *如果工具调用失败，agent 会如何恢复？恢复逻辑主要依赖 prompt、代码还是 Reflexion？*
   工具调用失败后的恢复主要依赖 **代码层的确定性控制**，prompt 和 Reflexion 是辅助。
   可以这样回答：
-  FalcoAgent 里工具失败不会完全交给模型自由发挥，而是先在代码层捕获异常，把失败类型、错误信息、工具名、参数、调用阶段写入状态和 trace。然后根据错误类别做确定性处理，比如参数缺失就转入 clarification 或 human-loop，临时性错误可以重试，权限或高风险问题进入人工确认，不可恢复错误则把失败原因返回给上层 Agent，由 Agent 重新规划。
+  PrineAgent 里工具失败不会完全交给模型自由发挥，而是先在代码层捕获异常，把失败类型、错误信息、工具名、参数、调用阶段写入状态和 trace。然后根据错误类别做确定性处理，比如参数缺失就转入 clarification 或 human-loop，临时性错误可以重试，权限或高风险问题进入人工确认，不可恢复错误则把失败原因返回给上层 Agent，由 Agent 重新规划。
   prompt 的作用是让模型基于结构化错误信息重新判断下一步，例如是否换工具、补充参数、降级回答或者终止任务。但它不是唯一恢复机制，否则会不稳定。
   Reflexion 更偏长期改进，不直接承担本次恢复。它会在一次失败结束后抽取可复用经验，比如“某类工具调用前必须校验路径存在”“写文件前需要确认权限”，用于后续优化 prompt、tool schema 或执行策略。
   所以总结就是：
@@ -66,7 +66,7 @@
 ## 三、工具系统与安全边界
 
 ###  *你的 atomic tools 包括哪些？为什么要设计成这些粒度？*
-  FalcoAgent 里的 atomic tools 主要分成几类：文件与工作区工具，例如 `list_files`、`read_file`、`write_file`、`search_in_files`、`change_working_directory`；记忆工具，例如 `add_memory`、`query_memory`；RAG 和 Skill 工具，例如 `rag_search`、`use_skill`、`skill_catalog`、`skill_manage`；人工介入工具，例如 `ask_clarification`、`approve_pending_action`、`deny_pending_request`；以及多 Agent 相关工具，例如 `delegate_task`、`run_subagent_tasks`、`read_subagent_result`、`collect_subagent_results`。子 Agent 的工具更收敛，只保留文件读取、搜索、工作目录查看和写 runtime report 这类能力。
+  PrineAgent 里的 atomic tools 主要分成几类：文件与工作区工具，例如 `list_files`、`read_file`、`write_file`、`search_in_files`、`change_working_directory`；记忆工具，例如 `add_memory`、`query_memory`；RAG 和 Skill 工具，例如 `rag_search`、`use_skill`、`skill_catalog`、`skill_manage`；人工介入工具，例如 `ask_clarification`、`approve_pending_action`、`deny_pending_request`；以及多 Agent 相关工具，例如 `delegate_task`、`run_subagent_tasks`、`read_subagent_result`、`collect_subagent_results`。子 Agent 的工具更收敛，只保留文件读取、搜索、工作目录查看和写 runtime report 这类能力。
   设计成这种粒度，主要是为了让每个工具只承担一个清晰、可验证、可审计的原子动作。比如不设计一个“大而全的 solve_task 工具”，而是拆成读文件、检索、委托、收集结果、写文件几个动作，这样 Agent 的每一步决策都能被 trace，失败时也能定位是检索错、执行错、写入错，还是用户信息不足。
   另一个原因是安全控制。像 `write_file`、`skill_manage`、RAG 的 index/remove 这类会改变系统状态的操作，都需要走 human-loop approval；而 `read_file`、`rag_search` 这类只读工具可以直接执行。工具粒度越清晰，权限边界越容易做。
   一句话总结就是：
@@ -96,7 +96,7 @@
 
 ### *重要性评分 1-10 是如何得到的？LLM 评分失败时怎么办？*
 重要性评分是由 **LLM 按规则打分** 得到的，不是简单关键词匹配。
-FalcoAgent 在每轮对话结束后，会把本轮用户输入、助手回复、工具观察结果交给 memory postprocess 模块，由 LLM 判断这轮内容是否值得写入 memory，并给出 1-10 的 importance score。评分依据主要是信息的长期价值，比如是否包含稳定用户偏好、长期目标、明确约束、重要决策、待办事项、项目进展或可复用事实。临时闲聊、一次性问题、低价值中间过程一般分数较低。
+PrineAgent 在每轮对话结束后，会把本轮用户输入、助手回复、工具观察结果交给 memory postprocess 模块，由 LLM 判断这轮内容是否值得写入 memory，并给出 1-10 的 importance score。评分依据主要是信息的长期价值，比如是否包含稳定用户偏好、长期目标、明确约束、重要决策、待办事项、项目进展或可复用事实。临时闲聊、一次性问题、低价值中间过程一般分数较低。
 系统会设置阈值，例如 importance score 大于等于 7 才写入长期或 daily memory。不同记忆层级也会有不同策略：evergreen 更严格，只写稳定长期信息；daily 可以记录阶段性项目进展和短期任务。
 LLM 评分失败时，不能让 memory 写入链路影响主对话流程。我的处理策略是：先捕获异常并写 trace，然后降级为不写入，或者只写入非常保守的结构化摘要。也就是说，memory 是增强模块，不应该因为评分失败导致 Agent 主流程失败。
 如果是输出格式错误，例如不是合法 JSON，会先做一次轻量修复或重试；如果仍失败，就直接跳过该轮记忆写入，并记录失败原因，后续可以通过 Reflexion 或日志分析优化 prompt。
@@ -113,7 +113,7 @@ Reflexion 的写入不是默认发生的，而是先做一次 **写入决策（r
 一句话总结：**Reflexion 只记录“能改变未来 Agent 行为的通用操作经验”，通过结构化决策 + 置信度过滤来控制写入质量，而不是简单记录执行过程。**
 
 ### *如何防止错误反思污染长期记忆？*
-FalcoAgent 防止错误反思污染长期记忆，本质上是把 Reflexion 当成**低信任、可验证、可淘汰的弱监督信号**来处理，而不是直接当真理写入。
+PrineAgent 防止错误反思污染长期记忆，本质上是把 Reflexion 当成**低信任、可验证、可淘汰的弱监督信号**来处理，而不是直接当真理写入。
 核心有四层防护。
 第一层是**写入门控（gating）**。
 Reflexion 必须满足严格条件才会写入，比如 `should_write=true` 且 `confidence` 超过阈值，同时要求内容是“可泛化的操作经验”，而不是具体案例或用户事实。如果输出格式不合法或置信度低，直接丢弃。
@@ -172,12 +172,12 @@ Reflexion 不直接写入 evergreen memory，也不会作为强约束参与主�
 把它做成 skill，相当于把这条 pipeline 封装成一个**高层能力单元**，由 skill 内部负责流程控制和优化，对外只暴露一个稳定接口，比如“给定问题 → 返回增强后的上下文或答案”。这样有几个好处：
 第一，**抽象层更清晰**。Agent 只需要决策“是否使用 RAG”，而不用关心具体怎么检索、怎么 rerank。
 第二，**便于独立优化**。比如我可以单独替换 embedding 模型、调优检索策略、加入 query planner，而不影响 Agent 层。
-第三，**更符合能力扩展模型**。在 Falco 里，skill 是可注册、可管理、可组合的能力单元，未来接入外部能力（MCP）时，也可以直接作为 skill 接入，而不是散落成一堆工具。
+第三，**更符合能力扩展模型**。在 Prine 里，skill 是可注册、可管理、可组合的能力单元，未来接入外部能力（MCP）时，也可以直接作为 skill 接入，而不是散落成一堆工具。
 第四，**可控性更强**。skill 内部可以做缓存、失败重试、质量评估，这些如果放在 tool 层会非常碎。
 一句话总结：**tool 是原子操作，skill 是流程级能力；RAG 本质是一个多阶段 pipeline，用 skill 封装比拆成多个 tool 更稳定、可控、也更容易工程化优化。**
 
 ### *RAG 的完整查询链路是什么？*
-FalcoAgent 里的 RAG 是一条完整的 pipeline，从 query 到生成大致分为六步：
+PrineAgent 里的 RAG 是一条完整的 pipeline，从 query 到生成大致分为六步：
 第一步是 **query 分析与改写**。
 Agent 会先判断当前问题是否需要外部知识，如果需要，会对原始 query 做规范化或改写，比如补全上下文、消歧、或者转成更适合检索的表达。
 第二步是 **向量化（embedding）**。
@@ -195,7 +195,7 @@ Agent 会先判断当前问题是否需要外部知识，如果需要，会对�
 ### *dense 检索和 BM25/sparse 检索各自适合什么问题？*
 Dense 检索更适合“语义相似但字面不一致”的问题。它把 query 和文档 chunk 编成向量，用 embedding 空间里的距离找相关内容，所以对同义改写、概念匹配、上下文语义更友好。比如用户问“如何控制长期对话的上下文膨胀”，文档里写的是“token budget、rolling summary、silent compaction”，dense 更容易召回。
 BM25/sparse 检索更适合“关键词精确匹配”的问题。它依赖词项重合、词频、逆文档频率，对专有名词、函数名、配置项、错误码、论文术语、字段名很敏感。比如用户问 `max_tool_steps`、`BM25BuiltInFunction`、`hitl_abc123`、某个 API 路径或具体类名，BM25 往往比 dense 稳。
-所以在 FalcoAgent 里支持 hybrid 的原因是：Agent 知识库既有自然语言设计文档，也有代码、配置、接口名。dense 负责语义泛化，BM25/sparse 负责字面锚点。混合后能减少两类失败：dense 漏掉精确术语，BM25 漏掉语义改写。
+所以在 PrineAgent 里支持 hybrid 的原因是：Agent 知识库既有自然语言设计文档，也有代码、配置、接口名。dense 负责语义泛化，BM25/sparse 负责字面锚点。混合后能减少两类失败：dense 漏掉精确术语，BM25 漏掉语义改写。
 
 ### *cross-encoder rerank 为什么放在召回后？它和 embedding similarity 的区别是什么？*
 Cross-encoder rerank 放在召回后，主要是因为它精度更高但成本更高。
@@ -218,7 +218,7 @@ cross-encoder:
 (query, doc) -> 一个相关性分数
 ```
 query 和 doc 被联合编码，模型能做更细的匹配，但每个候选都要单独前向一次，不能提前给所有文档预计算分数，成本高。
-所以 FalcoAgent 里采用两阶段设计：先用 dense/hybrid 召回较小候选集，再用 cross-encoder rerank top >candidates，最后输出 top-k。这样在效率和相关性之间做折中。
+所以 PrineAgent 里采用两阶段设计：先用 dense/hybrid 召回较小候选集，再用 cross-encoder rerank top >candidates，最后输出 top-k。这样在效率和相关性之间做折中。
 
 ### *query rewrite、sub-query expansion、keyword extraction 分别解决什么问题？*
 ### *你如何做候选文档去重？去重 key 是什么？*
@@ -234,11 +234,11 @@ query 和 doc 被联合编码，模型能做更细的匹配，但每个候选都
 
 ## 八、MCP 动态工具
 
-### *MCP 在 FalcoAgent 里解决了什么问题？*
-MCP 在 FalcoAgent 里解决的是“外部工具动态扩展”的问题。
-FalcoAgent 本身内置了文件、记忆、RAG、HITL、子 Agent 等工具，但真实个人秘书场景里，工具需求会不断变化，比如接日历、浏览器、数据库、企业系统、代码平台等。如果每接一个服务都在 FalcoAgent 里硬编码一个 tool，会导致核心 runtime 越来越臃肿，也不利于复用社区已有工具。
-所以我引入 MCP，把外部能力作为标准化 tool provider 接进来。FalcoAgent 只需要读取 `.falco/mcp.json`，动态加载多个 MCP Server，然后把它们返回的 tools 归一化后追加到 LangChain tool list 里，统一交给 lead agent 调用。
-所以一句话说：MCP 让 FalcoAgent 不需要改核心代码，就能接入外部工具生态，把个人秘书从“固定工具集”扩展成“可配置工具平台”。
+### *MCP 在 PrineAgent 里解决了什么问题？*
+MCP 在 PrineAgent 里解决的是“外部工具动态扩展”的问题。
+PrineAgent 本身内置了文件、记忆、RAG、HITL、子 Agent 等工具，但真实个人秘书场景里，工具需求会不断变化，比如接日历、浏览器、数据库、企业系统、代码平台等。如果每接一个服务都在 PrineAgent 里硬编码一个 tool，会导致核心 runtime 越来越臃肿，也不利于复用社区已有工具。
+所以我引入 MCP，把外部能力作为标准化 tool provider 接进来。PrineAgent 只需要读取 `.prine/mcp.json`，动态加载多个 MCP Server，然后把它们返回的 tools 归一化后追加到 LangChain tool list 里，统一交给 lead agent 调用。
+所以一句话说：MCP 让 PrineAgent 不需要改核心代码，就能接入外部工具生态，把个人秘书从“固定工具集”扩展成“可配置工具平台”。
 
 ### *你支持哪些 MCP transport？*
 ### *为什么要给 MCP tools 加 `mcp_<server>_<tool>` 前缀？*
@@ -273,7 +273,7 @@ FalcoAgent 本身内置了文件、记忆、RAG、HITL、子 Agent 等工具，�
 
 ## 十一、算法岗深挖
 
-### *你认为 FalcoAgent 中最有算法含量的模块是 memory、RAG、还是 Reflexion？为什么？*
+### *你认为 PrineAgent 中最有算法含量的模块是 memory、RAG、还是 Reflexion？为什么？*
 我会回答：**最有算法含量的是 memory 系统，其次是 RAG，Reflexion 更像 memory 的一个高阶子模块。**
 原因是 memory 不是简单保存历史对话，而是在做一个“长上下文压缩与检索”的问题：有限 token budget 下，系统要决定哪>些信息保留、哪些压缩、哪些按需召回。这里涉及多种排序和筛选策略：
 - 短期记忆：recent window + global summary + key turns。
@@ -284,7 +284,7 @@ FalcoAgent 本身内置了文件、记忆、RAG、HITL、子 Agent 等工具，�
 这本质上是在做 **记忆写入决策、长期信息保留、检索排序、上下文预算分配**，比单纯 RAG 更贴近 agent 长期运行的核心>问题。
 RAG 也有算法含量，主要体现在 query rewrite、sub-query expansion、dense/BM25 hybrid retrieval、>cross-encoder rerank。但这条链路相对标准，是比较成熟的两阶段检索范式。
 Reflexion 的价值在于让 agent 从工具观测和失败经验中提炼可复用策略，但目前实现上主要依赖 LLM 结构化抽取和 confidence 阈值，算法深度还没有 memory 主系统强。它更像是 evergreen memory 的一种来源，负责写入“秘书侧长期经>验”。
-所以如果面试官追问，我会强调：**FalcoAgent 的核心不是某个单点检索算法，而是围绕 agent 长期任务执行设计了一套分>层记忆与上下文选择机制。**
+所以如果面试官追问，我会强调：**PrineAgent 的核心不是某个单点检索算法，而是围绕 agent 长期任务执行设计了一套分>层记忆与上下文选择机制。**
 
 ### *memory importance scoring 能否训练一个小模型替代 LLM？需要什么数据？*
 ### *daily log 的排序函数如果形式化，你会如何写？*
@@ -294,17 +294,17 @@ Reflexion 的价值在于让 agent 从工具观测和失败经验中提炼可复
 ### *如何做 online learning，让 agent 的 Reflexion 真的提升任务成功率？*
 ### *如何证明 Reflexion 写入的经验在后续任务中被有效使用？*
 ### *如果长期记忆冲突，应该用 recency、confidence、importance 还是用户显式覆盖来仲裁？*
-### *你会如何把 FalcoAgent 改造成企业知识助手？*
+### *你会如何把 PrineAgent 改造成企业知识助手？*
 
 ## 十二、开放设计题
 
-### *如果让你把 FalcoAgent 上线给 1000 个用户，你第一周会改哪些模块？*
+### *如果让你把 PrineAgent 上线给 1000 个用户，你第一周会改哪些模块？*
 ### *如何做权限系统，让不同用户只能访问自己的 workspace？*
 ### *如何支持真正异步、长任务、可取消、可恢复的 agent 执行？*
 ### *如何给每次工具调用做审计日志和可视化 trace？*
 ### *如何做 cost control，限制 token、工具次数、外部 API 调用？*
 ### *如果用户要求 agent 修改代码并自动提交 PR，你会怎样设计安全链路？*
-### *如何设计 FalcoAgent 的 benchmark，和 OpenAI Codex、Claude Code、Cursor Agent 比较？*
+### *如何设计 PrineAgent 的 benchmark，和 OpenAI Codex、Claude Code、Cursor Agent 比较？*
 ### *如果模型能力下降或换模型，哪些模块最容易受影响？*
 ### *这个项目未来要发表或作为实习项目展示，你会补哪些实验？*
 ### *如果只能重构一个模块，你会重构哪里，为什么？*
@@ -314,13 +314,13 @@ Reflexion 的价值在于让 agent 从工具观测和失败经验中提炼可复
 ### Agent架构设计
 
 #### *你这个 secretary + subagent 的设计，本质上和 ReAct + tool 有什么本质区别？*
-本质区别在于：**ReAct + tool 通常是单 agent 在一个上下文里顺序调用工具；FalcoAgent 的 secretary + subagent >把“委派”本身做成了一个有隔离上下文、落盘协议和结果回收机制的执行单元。**
+本质区别在于：**ReAct + tool 通常是单 agent 在一个上下文里顺序调用工具；PrineAgent 的 secretary + subagent >把“委派”本身做成了一个有隔离上下文、落盘协议和结果回收机制的执行单元。**
 普通 ReAct + tool 里，tool 更像一次函数调用：
 ```text
 agent -> call tool -> get observation -> continue reasoning
 ```
 工具通常是无状态、短生命周期的，返回值直接塞回当前对话上下文。复杂任务即使拆分，也还是主 agent 自己在同一个上下>文里连续完成。
-FalcoAgent 里的 subagent 不是普通函数式工具。主 secretary 调用 `delegate_task` 时，会创建一个独立 worker 目>录，写入 `task.md`、`status.json`、`result.md`，然后由 `SubAgentRunner` 启动一个隔离的 worker agent。>worker 有自己的 system prompt、自己的工具子集、自己的 max steps，并且不能直接把结果通过聊天返回，必须写到 >`result.md`。主 secretary 后续再通过 `run_subagent_tasks` 和 `read_subagent_result` 回收结果。
+PrineAgent 里的 subagent 不是普通函数式工具。主 secretary 调用 `delegate_task` 时，会创建一个独立 worker 目>录，写入 `task.md`、`status.json`、`result.md`，然后由 `SubAgentRunner` 启动一个隔离的 worker agent。>worker 有自己的 system prompt、自己的工具子集、自己的 max steps，并且不能直接把结果通过聊天返回，必须写到 >`result.md`。主 secretary 后续再通过 `run_subagent_tasks` 和 `read_subagent_result` 回收结果。
 所以差异主要有四点：
 1. **上下文隔离**  
   ReAct 工具调用共享主 agent 上下文；subagent 有独立消息上下文，只接收明确任务和必要环境信息。
@@ -333,7 +333,7 @@ FalcoAgent 里的 subagent 不是普通函数式工具。主 secretary 调用 `d
 所以我不会说它完全脱离 ReAct。它底层仍然用了 ReAct 风格的 tool loop，但在“工具”之上增加了一个 agent-level >delegation abstraction。也就是说，**secretary + subagent 是 ReAct 工具调用的结构化扩展，把一次工具调用升级成>可隔离、可追踪、可回收的子任务执行过程。**
 
 #### *你的 Agent 是如何做“任务终止判断”的？*
-FalcoAgent 的任务终止判断主要不是单独训练一个 stop classifier，而是由 **LangGraph 路由逻辑 + 模型 tool >call 行为 + 工具预算** 共同决定。每一轮 lead agent 输出后，系统看两件事：
+PrineAgent 的任务终止判断主要不是单独训练一个 stop classifier，而是由 **LangGraph 路由逻辑 + 模型 tool >call 行为 + 工具预算** 共同决定。每一轮 lead agent 输出后，系统看两件事：
 1. **模型是否还发起 tool call**  
   如果最后一条 `AIMessage` 里有 `tool_calls`，说明 agent 认为任务还没完成，需要继续执行工具，于是路由到 >`tools`。
 2. **工具调用预算是否耗尽**  
@@ -400,23 +400,23 @@ tags
 所以面试时我会这样总结：**Reflexion 确实存在越学越差的风险；当前系统通过写入阈值、模块隔离、相关性召回来缓解，但>还没有完整的闭环验证和回滚机制。真正生产化时必须加入记忆治理，否则长期自学习会变成长期污染。**
 
 #### *MCP 和你自己写 tool 有什么本质区别？*
-本质区别是：**自己写 tool 是把能力硬编码进 FalcoAgent；MCP 是把外部能力作为标准协议动态接入。**
+本质区别是：**自己写 tool 是把能力硬编码进 PrineAgent；MCP 是把外部能力作为标准协议动态接入。**
 自己写 tool 的模式是：
 ```text
-FalcoAgent 代码里定义 tool 函数
+PrineAgent 代码里定义 tool 函数
 -> 注册到 LangChain tools
 -> agent 调用
 ```
-优点是控制力强，安全边界、参数校验、权限逻辑都可以深度定制。比如文件读写、HITL、memory、subagent 这些核心能力，>我更倾向于自己写，因为它们和 FalcoAgent 的 runtime 状态强绑定。
+优点是控制力强，安全边界、参数校验、权限逻辑都可以深度定制。比如文件读写、HITL、memory、subagent 这些核心能力，>我更倾向于自己写，因为它们和 PrineAgent 的 runtime 状态强绑定。
 MCP 的模式是：
 ```text
 外部 MCP Server 暴露工具
--> FalcoAgent 读取 .falco/mcp.json
+-> PrineAgent 读取 .prine/mcp.json
 -> 通过 MCP client 动态加载工具
 -> 归一化后注入 agent tool pool
 ```
-它解决的是扩展性和生态问题。比如接日历、数据库、浏览器、GitHub、飞书、企业内部系统，不需要每次改 FalcoAgent 主>代码，只要配置对应 MCP Server，就能把外部工具接进来。
-在 FalcoAgent 里，我的划分是：**核心 runtime 能力自己写 tool，外部业务能力走 MCP。**
+它解决的是扩展性和生态问题。比如接日历、数据库、浏览器、GitHub、飞书、企业内部系统，不需要每次改 PrineAgent 主>代码，只要配置对应 MCP Server，就能把外部工具接进来。
+在 PrineAgent 里，我的划分是：**核心 runtime 能力自己写 tool，外部业务能力走 MCP。**
 比如：
 ```text
 自己写 tool:

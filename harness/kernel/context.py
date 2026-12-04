@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..config.settings import FalcoSettings
+from ..config.settings import PrineSettings
 from ..tokenization import count_tokens
 from .blobs import BlobStore
 from .model_gateway import ModelGateway
@@ -120,7 +120,7 @@ class ContextBuilder:
 
     def __init__(
         self,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         store: RuntimeStore,
         blobs: BlobStore,
     ) -> None:
@@ -177,14 +177,14 @@ class ContextBuilder:
             "cwd": cwd,
         }
         fingerprint = sha256_json(state)
-        agent_doc = await self.store.get_document(conversation_id, "falco.agent", default={})
+        agent_doc = await self.store.get_document(conversation_id, "prine.agent", default={})
         prev_fp = agent_doc.get("last_delta_fingerprint")
 
         if prev_fp is None:
             # Record initial baseline without polluting turn 1 transcript.
             agent_doc["last_delta_fingerprint"] = fingerprint
             agent_doc["last_delta_state"] = state
-            await self.store.put_document(conversation_id, "falco.agent", agent_doc)
+            await self.store.put_document(conversation_id, "prine.agent", agent_doc)
             return None
 
         if prev_fp == fingerprint:
@@ -205,7 +205,7 @@ class ContextBuilder:
 
         agent_doc["last_delta_fingerprint"] = fingerprint
         agent_doc["last_delta_state"] = state
-        await self.store.put_document(conversation_id, "falco.agent", agent_doc)
+        await self.store.put_document(conversation_id, "prine.agent", agent_doc)
 
         return await self.store.append_entry(
             conversation_id,
@@ -264,7 +264,7 @@ class ContextBuilder:
             }
             provider_items = p.get("provider_items") or []
             if provider_items:
-                msg["_falco_provider_items"] = provider_items
+                msg["_prine_provider_items"] = provider_items
             tool_calls = p.get("tool_calls") or []
             if tool_calls:
                 formatted_calls = []
@@ -395,7 +395,7 @@ class ContextBuilder:
                     {
                         "role": "user",
                         "content": f"<runtime_context>\n{volatile_tail}\n</runtime_context>",
-                        "_falco_volatile_tail": True,
+                        "_prine_volatile_tail": True,
                     }
                 )
             return msgs
@@ -463,7 +463,7 @@ class CompactionManager:
 
     def __init__(
         self,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         store: RuntimeStore,
         gateway: ModelGateway,
     ) -> None:

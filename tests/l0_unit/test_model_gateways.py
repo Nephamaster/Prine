@@ -11,7 +11,7 @@ from typing import Any
 from harness.config.settings import ModelConfig
 from harness.environment.local import LocalWorkspaceEnv
 from harness.extensions.workspace import WorkspaceExtension
-from harness.kernel.harness import FalcoHarness
+from harness.kernel.harness import PrineHarness
 from harness.kernel.model_gateway import (
     AnthropicMessagesGateway,
     AsyncOpenAIChatGateway,
@@ -133,7 +133,7 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
             {
                 "role": "assistant",
                 "content": "",
-                "_falco_provider_items": [
+                "_prine_provider_items": [
                     {"type": "reasoning", "id": "rs_1", "encrypted_content": "ENC_PAYLOAD_XYZ"}
                 ],
                 "tool_calls": [
@@ -141,7 +141,7 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
                 ],
             },
             {"role": "tool", "tool_call_id": "call_1", "name": "list_files", "content": "README.md"},
-            {"role": "user", "content": "<runtime_context>\nCurrent Date: 2026-12-03\n</runtime_context>", "_falco_volatile_tail": True},
+            {"role": "user", "content": "<runtime_context>\nCurrent Date: 2026-12-03\n</runtime_context>", "_prine_volatile_tail": True},
         ]
         tools = [
             {
@@ -243,7 +243,7 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
             {
                 "role": "assistant",
                 "content": "Checking both.",
-                "_falco_provider_items": [
+                "_prine_provider_items": [
                     {"type": "thinking", "thinking": "Plan A", "signature": "sig_123"}
                 ],
                 "tool_calls": [
@@ -253,7 +253,7 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
             },
             {"role": "tool", "tool_call_id": "tu_1", "name": "read_file", "content": "AAA"},
             {"role": "tool", "tool_call_id": "tu_2", "name": "read_file", "content": "BBB"},
-            {"role": "user", "content": "<runtime_context>\nDate: 2026-12-03\n</runtime_context>", "_falco_volatile_tail": True},
+            {"role": "user", "content": "<runtime_context>\nDate: 2026-12-03\n</runtime_context>", "_prine_volatile_tail": True},
         ]
         tools = [
             {
@@ -335,7 +335,7 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(jres, {"ok": True})
 
     async def test_openai_compatible_chat_gateway_strips_internal_fields(self) -> None:
-        """OpenAI-compatible /v1/chat/completions strips internal _falco_* fields cleanly."""
+        """OpenAI-compatible /v1/chat/completions strips internal _prine_* fields cleanly."""
         chunks = [
             SimpleNamespace(
                 usage=None,
@@ -352,8 +352,8 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
             model="qwen3-32b",
             messages=[
                 {"role": "system", "content": "sys"},
-                {"role": "assistant", "content": "prev", "_falco_provider_items": [{"type": "reasoning"}]},
-                {"role": "user", "content": "hi", "_falco_volatile_tail": True},
+                {"role": "assistant", "content": "prev", "_prine_provider_items": [{"type": "reasoning"}]},
+                {"role": "user", "content": "hi", "_prine_volatile_tail": True},
             ],
             tools=[],
             session_id="s1",
@@ -362,7 +362,7 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
         )
         sent_msgs = fake_chat.recorded_kwargs[0]["messages"]
         for m in sent_msgs:
-            self.assertFalse(any(k.startswith("_falco_") for k in m.keys()))
+            self.assertFalse(any(k.startswith("_prine_") for k in m.keys()))
         self.assertEqual(resp.content, "Hi!")
         self.assertEqual(resp.usage.input_cache_read, 300)
         self.assertEqual(resp.usage.input_uncached, 200)
@@ -381,7 +381,7 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
                     FauxScriptedStep(content="All listed."),
                 ]
             )
-            harness = FalcoHarness(settings, gateway=gw)
+            harness = PrineHarness(settings, gateway=gw)
             await harness.open()
             env = LocalWorkspaceEnv(settings, harness.blobs)
             await harness.register_extension(WorkspaceExtension(env))
@@ -390,12 +390,12 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
                 await harness.submit(conv.conversation_id, "List files")
                 await harness.wait_idle(conv.conversation_id, timeout_s=5.0)
 
-                # Step 2 request MUST receive _falco_provider_items on the assistant message!
+                # Step 2 request MUST receive _prine_provider_items on the assistant message!
                 self.assertEqual(len(gw.requests), 2)
                 asst_msgs = [m for m in gw.requests[1].messages if m.get("role") == "assistant"]
                 self.assertEqual(len(asst_msgs), 1)
                 self.assertEqual(
-                    asst_msgs[0].get("_falco_provider_items"),
+                    asst_msgs[0].get("_prine_provider_items"),
                     [{"type": "reasoning", "id": "rs_persist", "encrypted_content": "ENC_999"}],
                 )
             finally:
@@ -404,7 +404,7 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
     async def test_runtime_model_settings_hot_swap_and_secret_protection(self) -> None:
         """GET/PUT model settings hot-swaps gateway protocol, persists non-secret config, and never leaks raw api_key."""
         import yaml
-        from service.app.runtime import FalcoServiceController
+        from service.app.runtime import PrineServiceController
 
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -425,17 +425,17 @@ class TestMultiProtocolGateways(unittest.IsolatedAsyncioTestCase):
                             "allowed_roots": [str(tmp / "workspace")],
                             "default_working_directory": str(tmp / "workspace"),
                         },
-                        "runtime": {"data_dir": str(tmp / ".falco")},
+                        "runtime": {"data_dir": str(tmp / ".prine")},
                     }
                 ),
                 encoding="utf-8",
             )
-            from harness.config.settings import FalcoSettings
+            from harness.config.settings import PrineSettings
 
-            settings = FalcoSettings.load(cfg_file)
-            harness = FalcoHarness(settings)
+            settings = PrineSettings.load(cfg_file)
+            harness = PrineHarness(settings)
             await harness.open()
-            ctrl = FalcoServiceController(harness)
+            ctrl = PrineServiceController(harness)
             try:
                 before = await ctrl.get_model_settings()
                 self.assertEqual(before["resolved_api"], "openai_compatible")

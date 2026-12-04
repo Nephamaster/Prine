@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..config.settings import FalcoSettings
+from ..config.settings import PrineSettings
 from .blobs import BlobStore
 from .registry import BeforeToolDecision, ExtensionScope, RegisteredTool, ScopedView
 from .store import RuntimeStore
@@ -27,7 +27,7 @@ class ToolExecutionContext:
     fence: ExecutionFence
     store: RuntimeStore
     blobs: BlobStore
-    settings: FalcoSettings
+    settings: PrineSettings
     view: ScopedView
     call: ToolCall
     spec: ToolSpec
@@ -58,7 +58,7 @@ class ToolRuntime:
 
     def __init__(
         self,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         store: RuntimeStore,
         blobs: BlobStore,
     ) -> None:
@@ -128,13 +128,13 @@ class ToolRuntime:
             doc["refs"] = refs
             return doc
 
-        await self.store.update_document(conversation_id, "falco.blobs", _mutate, default={"refs": {}})
+        await self.store.update_document(conversation_id, "prine.blobs", _mutate, default={"refs": {}})
 
     async def resolve_conversation_blob_sha(self, conversation_id: str, ref_id: str) -> str | None:
         cleaned = ref_id.strip()
         if cleaned.startswith("$ref:"):
             cleaned = cleaned[len("$ref:") :]
-        doc = await self.store.get_document(conversation_id, "falco.blobs", default={"refs": {}})
+        doc = await self.store.get_document(conversation_id, "prine.blobs", default={"refs": {}})
         refs = doc.get("refs") or {}
         entry = refs.get(cleaned)
         if isinstance(entry, dict) and entry.get("sha256"):
@@ -211,14 +211,14 @@ class ToolRuntime:
                 structured_output={"query": query, "activated": []},
             )
 
-        # Persist activated tools in falco.agent so activation survives Compaction & restarts
+        # Persist activated tools in prine.agent so activation survives Compaction & restarts
         def _mutate(doc: dict[str, Any]) -> dict[str, Any]:
             existing = set(doc.get("active_tools") or [])
             existing.update(activated)
             doc["active_tools"] = sorted(existing)
             return doc
 
-        await self.store.update_document(ctx.conversation_id, "falco.agent", _mutate, default={})
+        await self.store.update_document(ctx.conversation_id, "prine.agent", _mutate, default={})
 
         lines = [f"Activated {len(selected)} deferred tool(s):"]
         for rt in selected:

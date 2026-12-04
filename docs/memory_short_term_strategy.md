@@ -8,7 +8,7 @@
 
 ## How context is assembled
 
-Falco memory context now includes:
+Prine memory context now includes:
 
 1. Global conversation summary
 2. Known memory facts
@@ -31,7 +31,7 @@ memory:
 
 Thread memory files remain at:
 
-`/.falco/memory/<thread_id>.json`
+`/.prine/memory/<thread_id>.json`
 
 New fields:
 

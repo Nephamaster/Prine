@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness.config.settings import FalcoSettings, SandboxConfig
+from harness.config.settings import PrineSettings, SandboxConfig
 from harness.environment.base import SandboxUnavailableError, WorkspaceAccessError
 from harness.environment.local import LocalWorkspaceEnv
 from harness.environment.sandbox import BwrapSandboxDriver, select_sandbox_driver
@@ -18,7 +18,7 @@ from harness.kernel.store import EventBus
 from harness.kernel.types import Entry, RuntimeEvent, ToolResult, ToolSpec
 
 
-def make_test_settings(tmp_dir: Path, **overrides) -> FalcoSettings:
+def make_test_settings(tmp_dir: Path, **overrides) -> PrineSettings:
     raw = {
         "config_version": 3,
         "model": {"id": "faux-model", "base_url": "http://localhost:9999/v1"},
@@ -31,7 +31,7 @@ def make_test_settings(tmp_dir: Path, **overrides) -> FalcoSettings:
             "deliverables_root": str(tmp_dir / "workspace" / "deliverables"),
         },
         "runtime": {
-            "data_dir": str(tmp_dir / ".falco"),
+            "data_dir": str(tmp_dir / ".prine"),
             "max_turn_tool_steps": 12,
             "max_request_bytes": 2 * 1024 * 1024,
             "tool_output_inline_chars": 8000,
@@ -52,15 +52,15 @@ def make_test_settings(tmp_dir: Path, **overrides) -> FalcoSettings:
             raw[k].update(v)
         else:
             raw[k] = v
-    return FalcoSettings.from_dict(raw, base_dir=tmp_dir)
+    return PrineSettings.from_dict(raw, base_dir=tmp_dir)
 
 
 class TestM0Unit(unittest.IsolatedAsyncioTestCase):
     def test_config_v3_and_profiles_load(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
-        default_cfg = FalcoSettings.load(repo_root / "config.example.yaml", profile="default")
-        readonly_cfg = FalcoSettings.load(repo_root / "config.example.yaml", profile="readonly")
-        eval_cfg = FalcoSettings.load(repo_root / "config.example.yaml", profile="eval")
+        default_cfg = PrineSettings.load(repo_root / "config.example.yaml", profile="default")
+        readonly_cfg = PrineSettings.load(repo_root / "config.example.yaml", profile="readonly")
+        eval_cfg = PrineSettings.load(repo_root / "config.example.yaml", profile="eval")
 
         self.assertEqual(default_cfg.config_version, 3)
         self.assertTrue(default_cfg.governance.bash_enabled)

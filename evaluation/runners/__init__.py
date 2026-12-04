@@ -1,2 +1,2 @@
-"""Command line runners for Falco evals."""
+"""Command line runners for Prine evals."""
 

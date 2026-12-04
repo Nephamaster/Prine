@@ -14,7 +14,7 @@ workspace:
   root: .
   allowed_roots:
     - ./workspace
-    - ./.falco
+    - ./.prine
   default_working_directory: ./workspace
   uploads_root: ./workspace/uploads
   runtime_root: ./workspace/runtime
@@ -22,7 +22,7 @@ workspace:
   thread_scoped_directories: true
 
 runtime:
-  data_dir: ./.falco
+  data_dir: ./.prine
   max_turn_tool_steps: 20
   max_request_bytes: 2097152
   tool_output_inline_chars: 8000
@@ -70,7 +70,7 @@ governance:
     - .git
     - .hg
     - .svn
-    - .falco
+    - .prine
     - __pycache__
     - node_modules
     - .next
@@ -109,11 +109,11 @@ memory:
 skills:
   public_root: ./skills
   user_roots:
-    - ./.falco/skills
+    - ./.prine/skills
 
 mcp:
   enabled: true
-  config_path: ./.falco/mcp.json
+  config_path: ./.prine/mcp.json
   tool_prefix: true
   default_deferred: true
   pin_schemas: true

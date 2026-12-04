@@ -111,7 +111,7 @@ class SubagentsConfig:
 
 @dataclass(frozen=True)
 class RuntimeConfig:
-    data_dir: Path = field(default_factory=lambda: Path("./.falco").resolve())
+    data_dir: Path = field(default_factory=lambda: Path("./.prine").resolve())
     max_turn_tool_steps: int = 12
     max_request_bytes: int = 2 * 1024 * 1024
     tool_output_inline_chars: int = 8000
@@ -172,7 +172,7 @@ DEFAULT_BLOCKED_PATH_PARTS: tuple[str, ...] = (
     ".git",
     ".hg",
     ".svn",
-    ".falco",
+    ".prine",
     "__pycache__",
     "node_modules",
     ".next",
@@ -235,13 +235,13 @@ class MemoryConfig:
 @dataclass(frozen=True)
 class SkillsConfig:
     public_root: Path = field(default_factory=lambda: Path("./skills").resolve())
-    user_roots: tuple[Path, ...] = field(default_factory=lambda: (Path("./.falco/skills").resolve(),))
+    user_roots: tuple[Path, ...] = field(default_factory=lambda: (Path("./.prine/skills").resolve(),))
 
 
 @dataclass(frozen=True)
 class McpConfig:
     enabled: bool = True
-    config_path: Path = field(default_factory=lambda: Path("./.falco/mcp.json").resolve())
+    config_path: Path = field(default_factory=lambda: Path("./.prine/mcp.json").resolve())
     tool_prefix: bool = True
     default_deferred: bool = True
     pin_schemas: bool = True
@@ -255,7 +255,7 @@ class ServiceConfig:
 
 
 @dataclass(frozen=True)
-class FalcoSettings:
+class PrineSettings:
     config_version: int = 3
     profile: str = "default"
     config_path: Path | None = None
@@ -277,7 +277,7 @@ class FalcoSettings:
         base_dir: Path,
         profile: str = "default",
         config_path: Path | None = None,
-    ) -> "FalcoSettings":
+    ) -> "PrineSettings":
         version = int(raw.get("config_version", 3))
         if version != 3:
             raise ValueError(f"Unsupported config_version={version}; Prine v2 requires config_version: 3")
@@ -317,7 +317,7 @@ class FalcoSettings:
         if allowed_raw is None:
             allowed_roots = (
                 _resolve_path("./workspace", ws_root),
-                _resolve_path("./.falco", ws_root),
+                _resolve_path("./.prine", ws_root),
             )
         else:
             allowed_roots = tuple(_resolve_path(p, ws_root) for p in allowed_raw)
@@ -354,7 +354,7 @@ class FalcoSettings:
             timeout_s=float(sub_raw.get("timeout_s", 180.0)),
         )
         runtime = RuntimeConfig(
-            data_dir=_resolve_path(rt_raw.get("data_dir", "./.falco"), ws_root),
+            data_dir=_resolve_path(rt_raw.get("data_dir", "./.prine"), ws_root),
             max_turn_tool_steps=int(rt_raw.get("max_turn_tool_steps", 12)),
             max_request_bytes=int(rt_raw.get("max_request_bytes", 2 * 1024 * 1024)),
             tool_output_inline_chars=int(rt_raw.get("tool_output_inline_chars", 8000)),
@@ -432,7 +432,7 @@ class FalcoSettings:
         )
 
         sk_raw = merged.get("skills") or {}
-        user_roots_raw = sk_raw.get("user_roots", ["./.falco/skills"])
+        user_roots_raw = sk_raw.get("user_roots", ["./.prine/skills"])
         skills = SkillsConfig(
             public_root=_resolve_path(sk_raw.get("public_root", "./skills"), ws_root),
             user_roots=tuple(_resolve_path(p, ws_root) for p in user_roots_raw),
@@ -441,7 +441,7 @@ class FalcoSettings:
         mcp_raw = merged.get("mcp") or {}
         mcp = McpConfig(
             enabled=bool(mcp_raw.get("enabled", True)),
-            config_path=_resolve_path(mcp_raw.get("config_path", "./.falco/mcp.json"), ws_root),
+            config_path=_resolve_path(mcp_raw.get("config_path", "./.prine/mcp.json"), ws_root),
             tool_prefix=bool(mcp_raw.get("tool_prefix", True)),
             default_deferred=bool(mcp_raw.get("default_deferred", True)),
             pin_schemas=bool(mcp_raw.get("pin_schemas", True)),
@@ -494,9 +494,9 @@ class FalcoSettings:
         path: str | Path | None = None,
         *,
         profile: str = "default",
-    ) -> "FalcoSettings":
+    ) -> "PrineSettings":
         if path is None:
-            env_path = os.environ.get("FALCO_CONFIG")
+            env_path = os.environ.get("PRINE_CONFIG")
             if env_path:
                 cfg_path = Path(env_path).expanduser().resolve()
             else:

@@ -106,7 +106,7 @@ class BwrapSandboxDriver:
     Linux Bubblewrap (bwrap) OS-level namespace sandbox driver.
     - Read-only binds minimal system directories (/usr, /bin, /lib*, /etc)
     - Read-write binds ONLY allowed workspace roots
-    - Masks host $HOME with empty tmpfs and masks sensitive paths (.git, .falco, .env)
+    - Masks host $HOME with empty tmpfs and masks sensitive paths (.git, .prine, .env)
     - Uses --die-with-parent and optional --unshare-net
     """
 

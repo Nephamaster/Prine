@@ -18,9 +18,9 @@ from evaluation.scorers.llm_judge import score_with_llm_judge
 from evaluation.scorers.tool_trace import score_tool_trace
 from evaluation.trace import EvalTrace, extract_trace_from_trajectory
 from harness.app import assemble_harness
-from harness.config.settings import FalcoSettings
+from harness.config.settings import PrineSettings
 from harness.extensions.hitl import parse_approval_text
-from harness.kernel.harness import FalcoHarness
+from harness.kernel.harness import PrineHarness
 from harness.kernel.model_gateway import FauxModelGateway, FauxScriptedStep, ModelGateway
 from harness.kernel.types import ToolCall, WaitResolution
 
@@ -59,9 +59,9 @@ class EvalOutcome:
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run Falco v2 offline evaluations.")
+    parser = argparse.ArgumentParser(description="Run Prine v2 offline evaluations.")
     parser.add_argument("--root", default=".", help="Repository root.")
-    parser.add_argument("--config", default="config.yaml", help="Falco v3 config path relative to root.")
+    parser.add_argument("--config", default="config.yaml", help="Prine v3 config path relative to root.")
     parser.add_argument("--profile", default="eval", help="Config profile override (default: eval).")
     parser.add_argument("--case-dir", default="evaluation/cases", help="Case directory relative to root.")
     parser.add_argument("--suite", default="smoke", help="Comma-separated suite names without .jsonl.")
@@ -92,13 +92,13 @@ def _build_faux_gateway_for_case(case: EvalCase) -> FauxModelGateway:
             continue
         steps.append(FauxScriptedStep(tool_calls=[ToolCall(call_id=f"ev_{idx}", name=tname, arguments=args)]))
 
-    answer_parts = list(case.must_include) if case.must_include else ["falco-eval-ok"]
+    answer_parts = list(case.must_include) if case.must_include else ["prine-eval-ok"]
     steps.append(FauxScriptedStep(content=" ".join(answer_parts)))
     return FauxModelGateway(steps)
 
 
 async def run_case_async(
-    harness: FalcoHarness,
+    harness: PrineHarness,
     case: EvalCase,
     *,
     use_llm_judge: bool,
@@ -130,7 +130,7 @@ async def run_case_async(
                 await harness.submit(cid, resume_input, response_style="concise")
                 await harness.wait_idle(cid, timeout_s=30.0)
 
-        # Extract final answer + structured trace strictly via public FalcoHarness API
+        # Extract final answer + structured trace strictly via public PrineHarness API
         traj = await harness.get_trajectory(cid, limit=200, include_system=True)
         entries = traj.get("entries") or []
         trace.tool_calls, trace.system_events = extract_trace_from_trajectory(entries)
@@ -172,7 +172,7 @@ async def run_case_async(
 async def run_suite_async(
     cases: list[EvalCase],
     *,
-    settings: FalcoSettings,
+    settings: PrineSettings,
     use_faux: bool = False,
     use_llm_judge: bool = False,
     gateway_override: ModelGateway | None = None,
@@ -210,7 +210,7 @@ def write_results(run_dir: Path, outcomes: list[EvalOutcome], *, suites: list[st
     total = len(outcomes)
     mean_score = statistics.fmean([item.aggregate_score for item in outcomes]) if outcomes else 0.0
     lines = [
-        "# Falco v2 Eval Summary",
+        "# Prine v2 Eval Summary",
         "",
         f"- Suites: {', '.join(suites)}",
         f"- Cases: {total}",
@@ -250,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg_path = root / args.config
     if not cfg_path.exists():
         cfg_path = root / "config.example.yaml"
-    settings = FalcoSettings.load(cfg_path, profile=args.profile)
+    settings = PrineSettings.load(cfg_path, profile=args.profile)
 
     outcomes = asyncio.run(
         run_suite_async(

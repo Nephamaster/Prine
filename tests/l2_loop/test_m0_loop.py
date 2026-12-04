@@ -8,7 +8,7 @@ from pathlib import Path
 
 from harness.environment.local import LocalWorkspaceEnv
 from harness.extensions.workspace import WorkspaceExtension
-from harness.kernel.harness import FalcoHarness
+from harness.kernel.harness import PrineHarness
 from harness.kernel.model_gateway import FauxModelGateway, FauxScriptedStep
 from harness.kernel.types import ToolCall, sha256_text
 from tests.l0_unit.test_m0_unit import make_test_settings
@@ -22,7 +22,7 @@ class TestM0Loop(unittest.IsolatedAsyncioTestCase):
             settings = make_test_settings(
                 tmp,
                 runtime={
-                    "data_dir": str(tmp / ".falco"),
+                    "data_dir": str(tmp / ".prine"),
                     "max_turn_tool_steps": 2,
                     "max_request_bytes": 2 * 1024 * 1024,
                     "tool_output_inline_chars": 8000,
@@ -41,7 +41,7 @@ class TestM0Loop(unittest.IsolatedAsyncioTestCase):
                     FauxScriptedStep(content="Turn 2 done"),
                 ]
             )
-            harness = FalcoHarness(settings, gateway=gw)
+            harness = PrineHarness(settings, gateway=gw)
             await harness.open()
             env = LocalWorkspaceEnv(settings, harness.blobs)
             await harness.register_extension(WorkspaceExtension(env))
@@ -67,7 +67,7 @@ class TestM0Loop(unittest.IsolatedAsyncioTestCase):
         """T-M0-02: Static Frame byte hash stays 100% identical across multi-step tool calls with zero second-level timestamps."""
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            (tmp / "soul.md").write_text("You are Falco v2.", encoding="utf-8")
+            (tmp / "soul.md").write_text("You are Prine v2.", encoding="utf-8")
             settings = make_test_settings(tmp)
             gw = FauxModelGateway(
                 [
@@ -79,7 +79,7 @@ class TestM0Loop(unittest.IsolatedAsyncioTestCase):
                     FauxScriptedStep(content="All clear."),
                 ]
             )
-            harness = FalcoHarness(settings, gateway=gw)
+            harness = PrineHarness(settings, gateway=gw)
             await harness.open()
             env = LocalWorkspaceEnv(settings, harness.blobs)
             await harness.register_extension(WorkspaceExtension(env))
@@ -104,7 +104,7 @@ class TestM0Loop(unittest.IsolatedAsyncioTestCase):
             settings = make_test_settings(
                 tmp,
                 runtime={
-                    "data_dir": str(tmp / ".falco"),
+                    "data_dir": str(tmp / ".prine"),
                     "max_turn_tool_steps": 12,
                     "max_request_bytes": 2 * 1024 * 1024,
                     "tool_output_inline_chars": 500,  # low threshold for test
@@ -157,7 +157,7 @@ class TestM0Loop(unittest.IsolatedAsyncioTestCase):
                 return ModelResponse(content="Done copying via $ref.")
 
             gw = FauxModelGateway(handler=_handler)
-            harness = FalcoHarness(settings, gateway=gw)
+            harness = PrineHarness(settings, gateway=gw)
             await harness.open()
             env = LocalWorkspaceEnv(settings, harness.blobs)
             await harness.register_extension(WorkspaceExtension(env))
@@ -216,7 +216,7 @@ class TestM0Loop(unittest.IsolatedAsyncioTestCase):
                 return ModelResponse(content="Handled follow_up")
 
             gw = FauxModelGateway(handler=_handler)
-            harness = FalcoHarness(settings, gateway=gw)
+            harness = PrineHarness(settings, gateway=gw)
             await harness.open()
             env = LocalWorkspaceEnv(settings, harness.blobs)
             await harness.register_extension(WorkspaceExtension(env))
@@ -264,7 +264,7 @@ class TestM0Loop(unittest.IsolatedAsyncioTestCase):
             settings = make_test_settings(
                 tmp,
                 runtime={
-                    "data_dir": str(tmp / ".falco"),
+                    "data_dir": str(tmp / ".prine"),
                     "max_turn_tool_steps": 12,
                     "max_request_bytes": 2 * 1024 * 1024,
                     "tool_output_inline_chars": 8000,
@@ -293,7 +293,7 @@ class TestM0Loop(unittest.IsolatedAsyncioTestCase):
                     ),
                 ]
             )
-            harness = FalcoHarness(settings, gateway=gw)
+            harness = PrineHarness(settings, gateway=gw)
             await harness.open()
             env = LocalWorkspaceEnv(settings, harness.blobs)
             await harness.register_extension(WorkspaceExtension(env))

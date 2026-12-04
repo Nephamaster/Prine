@@ -39,7 +39,7 @@ def _strip_json_fences(raw_text: str) -> str:
 
 
 def _is_volatile_tail_message(msg: dict[str, Any]) -> bool:
-    if msg.get("_falco_volatile_tail"):
+    if msg.get("_prine_volatile_tail"):
         return True
     content = str(msg.get("content", "") or "").strip()
     return (
@@ -207,10 +207,10 @@ def normalize_anthropic_usage(usage_obj: Any) -> UsageDelta:
 
 
 def _sanitize_chat_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Strip internal Falco metadata keys before sending to Chat Completions endpoints."""
+    """Strip internal Prine metadata keys before sending to Chat Completions endpoints."""
     cleaned: list[dict[str, Any]] = []
     for msg in messages:
-        cleaned.append({k: v for k, v in msg.items() if not k.startswith("_falco_")})
+        cleaned.append({k: v for k, v in msg.items() if not k.startswith("_prine_")})
     return cleaned
 
 
@@ -219,10 +219,10 @@ def messages_to_responses_payload(
     tools: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], str | None, list[dict[str, Any]]]:
     """
-    Convert canonical Falco 4-segment messages + tools to OpenAI Responses API (/v1/responses) format:
+    Convert canonical Prine 4-segment messages + tools to OpenAI Responses API (/v1/responses) format:
       - Segment 1 (Static Frame `messages[0]`) -> `input[0]` with `role: "developer"` (eligible for GPT-6.2 Prompt Cache!)
       - Segment 4 (Volatile Tail `<runtime_context>`) -> top-level `instructions` (appended after input, never pollutes cache)
-      - Assistant `_falco_provider_items` (encrypted reasoning blocks) -> emitted verbatim before assistant text/tool calls
+      - Assistant `_prine_provider_items` (encrypted reasoning blocks) -> emitted verbatim before assistant text/tool calls
       - `assistant.tool_calls` -> `{"type": "function_call", "call_id", "name", "arguments"}`
       - `role: "tool"` -> `{"type": "function_call_output", "call_id", "output"}`
       - Tools flattened to `{"type": "function", "name", "description", "parameters"}`
@@ -254,7 +254,7 @@ def messages_to_responses_payload(
             input_items.append({"role": "user", "content": content})
         elif role == "assistant":
             # Replay opaque reasoning items verbatim so GPT-6.2 preserves chain-of-thought statelessly
-            provider_items = msg.get("_falco_provider_items") or []
+            provider_items = msg.get("_prine_provider_items") or []
             for pitem in provider_items:
                 if isinstance(pitem, dict) and pitem.get("type") == "reasoning":
                     input_items.append(dict(pitem))
@@ -311,12 +311,12 @@ def messages_to_anthropic_payload(
     enable_prompt_cache: bool = True,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """
-    Convert canonical Falco 4-segment messages + tools to Anthropic Messages API (/v1/messages):
+    Convert canonical Prine 4-segment messages + tools to Anthropic Messages API (/v1/messages):
       - Segment 1 (Static Frame) -> `system` array with `cache_control: {"type": "ephemeral"}`
       - Tool definitions -> Anthropic `{"name", "description", "input_schema"}` (last tool marked cacheable)
       - Adjacent same-role messages merged to satisfy Anthropic strict user/assistant alternation
       - `role: "tool"` converted to `tool_result` blocks inside `role: "user"`
-      - `assistant._falco_provider_items` (`thinking` blocks with `signature`) preserved at start of assistant content
+      - `assistant._prine_provider_items` (`thinking` blocks with `signature`) preserved at start of assistant content
     """
     system_blocks: list[dict[str, Any]] = []
     conv_messages: list[dict[str, Any]] = []
@@ -349,7 +349,7 @@ def messages_to_anthropic_payload(
                 _append_msg("user", [{"type": "text", "text": content}])
         elif role == "assistant":
             blocks: list[dict[str, Any]] = []
-            for pitem in msg.get("_falco_provider_items") or []:
+            for pitem in msg.get("_prine_provider_items") or []:
                 if isinstance(pitem, dict) and pitem.get("type") in ("thinking", "redacted_thinking"):
                     blocks.append(dict(pitem))
             if content:
@@ -504,7 +504,7 @@ class AsyncOpenAIChatGateway:
             "messages": _sanitize_chat_messages(messages),
             "stream": True,
             "stream_options": {"include_usage": True},
-            "extra_headers": {"X-Falco-Session-Id": session_id},
+            "extra_headers": {"X-Prine-Session-Id": session_id},
         }
         if self.temperature is not None and not _is_reasoning_model(model):
             kwargs["temperature"] = self.temperature
@@ -649,7 +649,7 @@ class AsyncOpenAIChatGateway:
         if json_schema is not None:
             kwargs["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "falco_structured", "schema": json_schema},
+                "json_schema": {"name": "prine_structured", "schema": json_schema},
             }
         else:
             kwargs["response_format"] = {"type": "json_object"}
@@ -958,7 +958,7 @@ class OpenAIResponsesGateway:
             kwargs["text"] = {
                 "format": {
                     "type": "json_schema",
-                    "name": "falco_structured",
+                    "name": "prine_structured",
                     "schema": json_schema,
                 }
             }

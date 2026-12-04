@@ -4,7 +4,7 @@ import asyncio
 import json
 from typing import Any
 
-from ...config.settings import FalcoSettings
+from ...config.settings import PrineSettings
 from ...kernel.model_gateway import ModelGateway
 from ...kernel.registry import ExtensionHooks, ExtensionScope, PromptSection
 from ...kernel.store import RuntimeStore
@@ -17,7 +17,7 @@ from .store import MemoryStore
 class MemoryExtension:
     """
     Cross-session Memory v3 Extension:
-      - Separate `.falco/memory.sqlite` (WAL + FTS5 + optional local vector table)
+      - Separate `.prine/memory.sqlite` (WAL + FTS5 + optional local vector table)
       - Off-lock single-LLM background distillation on `finish_turn`
       - Compact <= 300 tokens user profile projected into Volatile Tail
       - `memory_search` (pre-loaded) and `memory_remember` (deferred)
@@ -28,7 +28,7 @@ class MemoryExtension:
 
     def __init__(
         self,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         gateway: ModelGateway,
         *,
         dedicated_memory_gateway: ModelGateway | None = None,

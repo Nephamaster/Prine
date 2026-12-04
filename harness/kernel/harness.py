@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import yaml
 
-from ..config.settings import FalcoSettings, ModelConfig, normalize_model_api
+from ..config.settings import PrineSettings, ModelConfig, normalize_model_api
 from .blobs import BlobSlice, BlobStore
 from .context import CompactionManager, ContextBuilder
 from .loop import LoopDriver, StandardLoopDriver, StreamTimeoutError
@@ -35,7 +35,7 @@ class BusyConversationError(RuntimeError):
 class _KernelBuiltinExtension:
     name = "kernel"
 
-    def __init__(self, settings: FalcoSettings, tool_runtime: ToolRuntime) -> None:
+    def __init__(self, settings: PrineSettings, tool_runtime: ToolRuntime) -> None:
         self._settings = settings
         self._tool_runtime = tool_runtime
 
@@ -77,12 +77,12 @@ class _KernelBuiltinExtension:
         )
 
 
-class FalcoHarness:
+class PrineHarness:
     """Public microkernel facade coordinating Store, Blobs, Registry, LoopDriver, and Extensions."""
 
     def __init__(
         self,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         *,
         gateway: ModelGateway | None = None,
         loop_driver: LoopDriver | None = None,
@@ -299,14 +299,14 @@ class FalcoHarness:
         scope_policy: dict[str, Any] | None = None,
     ) -> ConversationRecord:
         initial_docs: dict[str, dict[str, Any]] = {
-            "falco.agent": {
+            "prine.agent": {
                 "cwd": str(self.settings.workspace.default_working_directory),
                 "active_tools": [],
                 "scope_policy": scope_policy or {},
             },
-            "falco.inbox": {"steer": [], "follow_up": []},
-            "falco.live": {},
-            "falco.usage": {
+            "prine.inbox": {"steer": [], "follow_up": []},
+            "prine.live": {},
+            "prine.usage": {
                 "total": {
                     "input_uncached": 0,
                     "input_cache_read": 0,
@@ -340,8 +340,8 @@ class FalcoHarness:
         if conv is None:
             return None
         pending_waits = await self.store.list_pending_waits(conversation_id)
-        usage = await self.store.get_document(conversation_id, "falco.usage", default={})
-        agent = await self.store.get_document(conversation_id, "falco.agent", default={})
+        usage = await self.store.get_document(conversation_id, "prine.usage", default={})
+        agent = await self.store.get_document(conversation_id, "prine.agent", default={})
         return {
             **conv.to_dict(),
             "pending_waits": [w.to_dict() for w in pending_waits],
@@ -380,7 +380,7 @@ class FalcoHarness:
     # ------------------------------------------------------------------
 
     async def _build_scoped_view(self, conversation_id: str) -> ScopedView:
-        agent_doc = await self.store.get_document(conversation_id, "falco.agent", default={})
+        agent_doc = await self.store.get_document(conversation_id, "prine.agent", default={})
         policy = agent_doc.get("scope_policy") or {}
         allowed_ext = set(policy["allowed_extensions"]) if "allowed_extensions" in policy else None
         denied_ext = set(policy["denied_extensions"]) if "denied_extensions" in policy else None
@@ -454,7 +454,7 @@ class FalcoHarness:
             return doc
 
         await self.store.update_document(
-            conversation_id, "falco.inbox", _enqueue, default={"steer": [], "follow_up": []}
+            conversation_id, "prine.inbox", _enqueue, default={"steer": [], "follow_up": []}
         )
 
         if not running:
@@ -568,7 +568,7 @@ class FalcoHarness:
         )
 
         cid = wait.conversation_id
-        live_doc = await self.store.get_document(cid, "falco.live", default={})
+        live_doc = await self.store.get_document(cid, "prine.live", default={})
         resume_state = live_doc.get("pending_wait_resume")
 
         if resolution.decision == "approve":
@@ -588,7 +588,7 @@ class FalcoHarness:
                 approved.add(wait.tool_call_id)
                 resume_state["approved_call_ids"] = sorted(approved)
                 live_doc["pending_wait_resume"] = resume_state
-                await self.store.put_document(cid, "falco.live", live_doc)
+                await self.store.put_document(cid, "prine.live", live_doc)
 
         elif resolution.decision in ("deny", "cancel"):
             if wait.tool_call_id:
@@ -614,7 +614,7 @@ class FalcoHarness:
                     c for c in (resume_state.get("remaining_calls") or []) if c.get("call_id") != wait.tool_call_id
                 ]
                 live_doc["pending_wait_resume"] = resume_state
-                await self.store.put_document(cid, "falco.live", live_doc)
+                await self.store.put_document(cid, "prine.live", live_doc)
 
         elif resolution.decision == "answer":
             if wait.tool_call_id:
@@ -638,7 +638,7 @@ class FalcoHarness:
                     c for c in (resume_state.get("remaining_calls") or []) if c.get("call_id") != wait.tool_call_id
                 ]
                 live_doc["pending_wait_resume"] = resume_state
-                await self.store.put_document(cid, "falco.live", live_doc)
+                await self.store.put_document(cid, "prine.live", live_doc)
 
         # Resume loop if requested and no other waits remain pending
         if resume:

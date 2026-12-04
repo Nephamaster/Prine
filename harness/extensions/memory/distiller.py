@@ -4,7 +4,7 @@ import json
 import os
 from typing import Any
 
-from ...config.settings import FalcoSettings
+from ...config.settings import PrineSettings
 from ...kernel.model_gateway import ModelGateway, create_model_gateway
 from .store import MemoryStore
 
@@ -19,7 +19,7 @@ class MemoryDistiller:
 
     def __init__(
         self,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         memory_store: MemoryStore,
         fallback_gateway: ModelGateway,
         *,

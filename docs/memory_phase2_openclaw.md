@@ -3,8 +3,8 @@
 Implemented items from OpenClaw "four-stage retrieval flow" scope requested in this task:
 
 - Long-term memory split:
-  - Daily logs: `.falco/memory/daily/YYYY-MM-DD.json`
-  - Evergreen diary: `.falco/memory/evergreen.json`
+  - Daily logs: `.prine/memory/daily/YYYY-MM-DD.json`
+  - Evergreen diary: `.prine/memory/evergreen.json`
 - Time decay on daily logs during context injection:
   - `decay = exp(-ln(2) * age_days / half_life_days)`
   - Default `half_life_days = 30`
@@ -25,7 +25,7 @@ Use `config.yaml`:
 
 ```yaml
 memory:
-  root: ./.falco/memory
+  root: ./.prine/memory
   context_soft_limit_tokens: 7000
   context_max_tokens: 9000
   silent_turn_cooldown_rounds: 4

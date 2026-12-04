@@ -1,4 +1,4 @@
-# Prine / Falco v2 (Falco Next)
+# Prine v2
 
 Prine v2 是一个基于纯 Python `asyncio` 打造的**极简持久微内核 + 可组合扩展（Microkernel + Composable Extensions）** Agent Runtime。
 
@@ -6,9 +6,9 @@ Prine v2 是一个基于纯 Python `asyncio` 打造的**极简持久微内核 + 
 
 - **零 LangGraph / 零 LangChain 依赖**：自研异步持久微内核（Transcript + Atomic Commit + `LoopDriver` + 8 Lifecycle Hooks + Durable Wait），LLM 直连原生 `AsyncOpenAI` SDK，MCP 直连官方 `mcp` Python SDK。
 - **双 SQLite WAL + 内容寻址 Blob 存储**：
-  - `.falco/runtime.sqlite`：会话、Transcript、系统行为轨迹（`model_visible=0`）、文档状态、幂等 `submissions`、持久化 `waits`、`external_operations` 账本与启动 `reconcile_crash_tail()`。
-  - `.falco/memory.sqlite`：跨会话长期记忆（Daily Episodes + Evergreen 槽位演进 `ADD/UPDATE/SUPERSEDE` + 独立 Reflexion 治理 + FTS5 BM25 与可选本地向量 RRF 融合）。
-  - `.falco/blobs/<sha256>`：超长工具输出自动外置（`$ref:<id>` 自动解引用与 `read_evidence` 分页回读）与文件写前精确回滚快照。
+  - `.prine/runtime.sqlite`：会话、Transcript、系统行为轨迹（`model_visible=0`）、文档状态、幂等 `submissions`、持久化 `waits`、`external_operations` 账本与启动 `reconcile_crash_tail()`。
+  - `.prine/memory.sqlite`：跨会话长期记忆（Daily Episodes + Evergreen 槽位演进 `ADD/UPDATE/SUPERSEDE` + 独立 Reflexion 治理 + FTS5 BM25 与可选本地向量 RRF 融合）。
+  - `.prine/blobs/<sha256>`：超长工具输出自动外置（`$ref:<id>` 自动解引用与 `read_evidence` 分页回读）与文件写前精确回滚快照。
 - **Cache-First 四段上下文 + Region-Boundary Compaction**：
   - 静态前缀严格无秒级时间戳污染；状态变更通过追加式 `system_delta` 记录。
   - 双阈值异步后台/硬压缩，切点严守原子区域边界（绝不拆散 `assistant(tool_calls) + tool_results` 配对），并附带 `stale` 保护与 `RequestView` 2 次自愈收缩。

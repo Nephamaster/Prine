@@ -232,7 +232,7 @@ class WorkspaceExtension:
         )
 
     async def _get_cwd(self, ctx: ToolExecutionContext) -> Path:
-        agent_doc = await ctx.store.get_document(ctx.conversation_id, "falco.agent", default={})
+        agent_doc = await ctx.store.get_document(ctx.conversation_id, "prine.agent", default={})
         raw = agent_doc.get("cwd")
         if raw:
             return Path(str(raw))
@@ -456,7 +456,7 @@ class WorkspaceExtension:
             doc["cwd"] = str(target)
             return doc
 
-        await ctx.store.update_document(ctx.conversation_id, "falco.agent", _mutate, default={})
+        await ctx.store.update_document(ctx.conversation_id, "prine.agent", _mutate, default={})
         return ToolResult(
             model_output=f"Working directory changed to {target}",
             structured_output={"cwd": str(target)},

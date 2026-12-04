@@ -1,4 +1,4 @@
-# Falco MVP Architecture (DeerFlow-Inspired)
+# Prine MVP Architecture (DeerFlow-Inspired)
 
 ## 1) Design Mapping from DeerFlow
 
@@ -14,29 +14,29 @@
 
 ## 2) MVP Modules
 
-- `falco/orchestrator.py`
+- `prine/orchestrator.py`
   - Builds the LangGraph workflow.
   - Hydrates memory + skills context.
   - Executes lead agent and tool loops.
   - Persists compact conversation memory.
-- `falco/tools.py`
+- `prine/tools.py`
   - Filesystem tools (`list/read/write/search`).
   - Memory tools (`add_memory/query_memory`).
   - Skill tools (`skill_catalog/skill_manage`).
   - Delegation tool (`delegate_task`) for isolated sub-agent execution.
-- `falco/subagent.py`
+- `prine/subagent.py`
   - Lightweight isolated worker agent loop with tool calls.
-- `falco/skills.py`
+- `prine/skills.py`
   - Skill storage, parsing, enable/disable, prompt assembly.
-- `falco/memory.py`
+- `prine/memory.py`
   - Thread-scoped durable memory files and compact context rendering.
 
 ## 3) Runtime Flow
 
 1. User message enters graph with `thread_id`.
 2. `hydrate_context` loads:
-   - memory block from `.falco/memory/<thread>.json`
-   - active skills from `.falco/skills/*.md`
+   - memory block from `.prine/memory/<thread>.json`
+   - active skills from `.prine/skills/*.md`
 3. `lead_agent` reasons and decides:
    - answer directly, or
    - call tools, including delegated sub-agent.

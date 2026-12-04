@@ -1,4 +1,4 @@
-"""Controlled execution environments and OS sandbox drivers for Falco v2."""
+"""Controlled execution environments and OS sandbox drivers for Prine v2."""
 
 from .base import (
     DirEntry,

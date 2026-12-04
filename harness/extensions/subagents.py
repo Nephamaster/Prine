@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..environment.local import LocalWorkspaceEnv
-from ..kernel.harness import FalcoHarness
+from ..kernel.harness import PrineHarness
 from ..kernel.registry import ExtensionScope
 from ..kernel.tool_runtime import ToolExecutionContext
 from ..kernel.types import RuntimeEvent, ToolResult, ToolSpec, new_id
@@ -151,7 +151,7 @@ class SubagentExtension:
 
     name = "subagents"
 
-    def __init__(self, harness: FalcoHarness, env: LocalWorkspaceEnv) -> None:
+    def __init__(self, harness: PrineHarness, env: LocalWorkspaceEnv) -> None:
         self.harness = harness
         self.env = env
         self._sem = asyncio.Semaphore(harness.settings.runtime.subagents.max_concurrent)
@@ -224,7 +224,7 @@ class SubagentExtension:
         # Set child working directory to its isolated worker directory
         await self.harness.store.update_document(
             child_id,
-            "falco.agent",
+            "prine.agent",
             lambda doc: {**doc, "cwd": str(worker_dir)},
             default={},
         )
@@ -321,7 +321,7 @@ class SubagentExtension:
             result_md.write_text(final_text or "(no output)", encoding="utf-8")
 
         check_results = run_mechanical_checks(worker_dir, checks_spec) if checks_spec else []
-        usage_doc = await self.harness.store.get_document(child_id, "falco.usage", default={})
+        usage_doc = await self.harness.store.get_document(child_id, "prine.usage", default={})
         duration_ms = (time.monotonic() - t0) * 1000.0
         manifest_path = seal_worker_manifest(
             worker_dir,

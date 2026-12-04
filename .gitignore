@@ -6,13 +6,13 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-.falco/*.sqlite
-.falco/*.sqlite-wal
-.falco/*.sqlite-shm
-.falco/blobs/
-.falco/telemetry.ndjson
-.falco/skill-snapshots/
-.falco/mcp-pins.json
+.prine/*.sqlite
+.prine/*.sqlite-wal
+.prine/*.sqlite-shm
+.prine/blobs/
+.prine/telemetry.ndjson
+.prine/skill-snapshots/
+.prine/mcp-pins.json
 
 web/node_modules/
 web/.next/

@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from harness.app import assemble_harness
-from harness.config.settings import FalcoSettings
-from harness.kernel.harness import BusyConversationError, FalcoHarness
+from harness.config.settings import PrineSettings
+from harness.kernel.harness import BusyConversationError, PrineHarness
 from harness.kernel.model_gateway import ModelGateway
 from harness.kernel.types import WaitResolution
 
@@ -19,10 +19,10 @@ def format_sse_frame(event_type: str, data: dict[str, Any]) -> str:
     return f"event: {event_type}\ndata: {payload}\n\n"
 
 
-class FalcoServiceController:
+class PrineServiceController:
     """Framework-agnostic async service controller backing FastAPI REST + SSE endpoints."""
 
-    def __init__(self, harness: FalcoHarness) -> None:
+    def __init__(self, harness: PrineHarness) -> None:
         self.harness = harness
 
     async def health(self) -> dict[str, Any]:
@@ -30,7 +30,7 @@ class FalcoServiceController:
         model_info = self.harness.get_model_settings()
         return {
             "status": "ok" if db_ok else "degraded",
-            "service": "falco-v2",
+            "service": "prine-v2",
             "sqlite_ok": db_ok,
             "profile": self.harness.settings.profile,
             "model": model_info["id"],
@@ -244,12 +244,12 @@ class ServiceRuntimeManager:
         gateway: ModelGateway | None = None,
     ) -> None:
         self._config_path = config_path
-        self._profile = profile or os.environ.get("FALCO_PROFILE", "default")
+        self._profile = profile or os.environ.get("PRINE_PROFILE", "default")
         self._gateway = gateway
-        self.harness: FalcoHarness | None = None
-        self.controller: FalcoServiceController | None = None
+        self.harness: PrineHarness | None = None
+        self.controller: PrineServiceController | None = None
 
-    async def startup(self) -> FalcoServiceController:
+    async def startup(self) -> PrineServiceController:
         if self.controller is not None:
             return self.controller
         try:
@@ -258,9 +258,9 @@ class ServiceRuntimeManager:
             load_dotenv()
         except ImportError:
             pass
-        settings = FalcoSettings.load(self._config_path, profile=self._profile)
+        settings = PrineSettings.load(self._config_path, profile=self._profile)
         self.harness = await assemble_harness(settings, gateway=self._gateway)
-        self.controller = FalcoServiceController(self.harness)
+        self.controller = PrineServiceController(self.harness)
         return self.controller
 
     async def shutdown(self) -> None:
@@ -272,7 +272,7 @@ class ServiceRuntimeManager:
 
 __all__ = [
     "BusyConversationError",
-    "FalcoServiceController",
+    "PrineServiceController",
     "ServiceRuntimeManager",
     "format_sse_frame",
 ]

@@ -40,7 +40,7 @@ class BlobSlice:
 
 
 class BlobStore:
-    """Content-addressed atomic blob store under .falco/blobs/<sha256[:2]>/<sha256>.blob."""
+    """Content-addressed atomic blob store under .prine/blobs/<sha256[:2]>/<sha256>.blob."""
 
     def __init__(self, root_dir: Path) -> None:
         self.root_dir = Path(root_dir).resolve()

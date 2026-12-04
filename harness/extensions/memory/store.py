@@ -114,7 +114,7 @@ def _fts_query_string(raw_query: str) -> str:
 
 
 class MemoryStore:
-    """Dedicated SQLite WAL + FTS5 + optional local vector store (.falco/memory.sqlite)."""
+    """Dedicated SQLite WAL + FTS5 + optional local vector store (.prine/memory.sqlite)."""
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path).resolve()

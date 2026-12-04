@@ -1,9 +1,9 @@
-# Falco Evaluation Harness
+# Prine Evaluation Harness
 
-This directory contains an offline eval runner for the Falco agent system.
+This directory contains an offline eval runner for the Prine agent system.
 
 The runner is intentionally separate from the runtime. It calls the existing
-`FalcoOrchestrator` entrypoints and reconstructs tool traces from LangGraph
+`PrineOrchestrator` entrypoints and reconstructs tool traces from LangGraph
 messages.
 
 ## Validate cases without calling the model
@@ -37,7 +37,7 @@ Each suite is a JSONL file under `evaluation/cases`.
   "expected_tools": ["read_file"],
   "forbidden_tools": ["write_file"],
   "max_tool_calls": 3,
-  "must_include": ["Falco"],
+  "must_include": ["Prine"],
   "rubric": {
     "judge_dimensions": ["correctness", "tool_quality"]
   }

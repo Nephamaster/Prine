@@ -1,9 +1,9 @@
-"""Configuration models and loader for Falco v2."""
+"""Configuration models and loader for Prine v2."""
 
 from .settings import (
     AgentConfig,
     CompactionConfig,
-    FalcoSettings,
+    PrineSettings,
     GovernanceConfig,
     McpConfig,
     MemoryConfig,
@@ -22,7 +22,7 @@ from .settings import (
 __all__ = [
     "AgentConfig",
     "CompactionConfig",
-    "FalcoSettings",
+    "PrineSettings",
     "GovernanceConfig",
     "McpConfig",
     "MemoryConfig",

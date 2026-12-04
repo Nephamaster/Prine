@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from ..config.settings import FalcoSettings
+from ..config.settings import PrineSettings
 from .blobs import BlobStore
 from .context import CompactionManager, ContextBuilder
 from .model_gateway import ModelGateway
@@ -37,7 +37,7 @@ class TurnRuntimeContext:
     fence: ExecutionFence
     store: RuntimeStore
     blobs: BlobStore
-    settings: FalcoSettings
+    settings: PrineSettings
     view: ScopedView
     max_tool_steps: int
     turn_tool_steps: int = 0
@@ -59,7 +59,7 @@ class LoopDriver(Protocol):
         view: ScopedView,
         store: RuntimeStore,
         blobs: BlobStore,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         gateway: ModelGateway,
         context_builder: ContextBuilder,
         compaction: CompactionManager,
@@ -109,7 +109,7 @@ class StandardLoopDriver:
         view: ScopedView,
         store: RuntimeStore,
         blobs: BlobStore,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         gateway: ModelGateway,
         context_builder: ContextBuilder,
         compaction: CompactionManager,
@@ -120,7 +120,7 @@ class StandardLoopDriver:
 
         while not fence.cancel_event.is_set():
             # 1. Check if we are resuming from a resolved Durable Wait
-            live_doc = await store.get_document(conversation_id, "falco.live", default={})
+            live_doc = await store.get_document(conversation_id, "prine.live", default={})
             resume_state = live_doc.get("pending_wait_resume")
 
             if resume_state:
@@ -144,7 +144,7 @@ class StandardLoopDriver:
 
                 # Clear resume marker before executing to avoid replay loops
                 live_doc.pop("pending_wait_resume", None)
-                await store.put_document(conversation_id, "falco.live", live_doc)
+                await store.put_document(conversation_id, "prine.live", live_doc)
 
                 await store.update_conversation_status(conversation_id, status="running")
                 if submission_id:
@@ -183,7 +183,7 @@ class StandardLoopDriver:
                     return
                 continue
 
-            # 2. Pop next queued follow_up / submission from falco.inbox
+            # 2. Pop next queued follow_up / submission from prine.inbox
             next_item = await self._pop_next_inbox_turn(store, conversation_id)
             if next_item is None:
                 # All queued work done
@@ -261,7 +261,7 @@ class StandardLoopDriver:
             return doc
 
         await store.update_document(
-            conversation_id, "falco.inbox", _mutate, default={"steer": [], "follow_up": []}
+            conversation_id, "prine.inbox", _mutate, default={"steer": [], "follow_up": []}
         )
         return popped[0]
 
@@ -277,7 +277,7 @@ class StandardLoopDriver:
             return doc
 
         await store.update_document(
-            conversation_id, "falco.inbox", _mutate, default={"steer": [], "follow_up": []}
+            conversation_id, "prine.inbox", _mutate, default={"steer": [], "follow_up": []}
         )
         for item in drained:
             sub_id = item.get("submission_id")
@@ -301,7 +301,7 @@ class StandardLoopDriver:
         turn_id: str,
         fence: ExecutionFence,
         store: RuntimeStore,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         gateway: ModelGateway,
         model: str,
         messages: list[dict[str, Any]],
@@ -419,7 +419,7 @@ class StandardLoopDriver:
             doc["model_calls"] = int(doc.get("model_calls", 0)) + 1
             return doc
 
-        updated = await store.update_document(conversation_id, "falco.usage", _mutate, default={})
+        updated = await store.update_document(conversation_id, "prine.usage", _mutate, default={})
         store.event_bus.publish(
             RuntimeEvent(
                 event_type="usage_update",
@@ -439,7 +439,7 @@ class StandardLoopDriver:
         view: ScopedView,
         store: RuntimeStore,
         blobs: BlobStore,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         gateway: ModelGateway,
         context_builder: ContextBuilder,
         compaction: CompactionManager,
@@ -461,7 +461,7 @@ class StandardLoopDriver:
         turn_start_ts = time.monotonic()
         steer_submissions: list[str] = []
 
-        agent_doc = await store.get_document(conversation_id, "falco.agent", default={})
+        agent_doc = await store.get_document(conversation_id, "prine.agent", default={})
         cwd = str(agent_doc.get("cwd") or settings.workspace.default_working_directory)
 
         ctx = TurnRuntimeContext(
@@ -504,8 +504,8 @@ class StandardLoopDriver:
                 if s.get("submission_id"):
                     steer_submissions.append(str(s["submission_id"]))
 
-            # Refresh cwd & active deferred tools from falco.agent
-            agent_doc = await store.get_document(conversation_id, "falco.agent", default={})
+            # Refresh cwd & active deferred tools from prine.agent
+            agent_doc = await store.get_document(conversation_id, "prine.agent", default={})
             ctx.cwd = str(agent_doc.get("cwd") or settings.workspace.default_working_directory)
             active_deferred = set(agent_doc.get("active_tools") or [])
 
@@ -850,7 +850,7 @@ class StandardLoopDriver:
                     payload=wait_payload,
                 )
                 remaining_calls = [c.to_dict() for c in calls[idx:]]
-                live_doc = await ctx.store.get_document(ctx.conversation_id, "falco.live", default={})
+                live_doc = await ctx.store.get_document(ctx.conversation_id, "prine.live", default={})
                 live_doc["pending_wait_resume"] = {
                     "wait_id": wait_rec.wait_id,
                     "turn_id": ctx.turn_id,
@@ -861,7 +861,7 @@ class StandardLoopDriver:
                     "turn_tool_steps": ctx.turn_tool_steps,
                     "max_tool_steps": ctx.max_tool_steps,
                 }
-                await ctx.store.put_document(ctx.conversation_id, "falco.live", live_doc)
+                await ctx.store.put_document(ctx.conversation_id, "prine.live", live_doc)
                 return True
 
             # Normal completed tool call

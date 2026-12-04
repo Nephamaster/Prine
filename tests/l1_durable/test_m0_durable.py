@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness.kernel.harness import FalcoHarness
+from harness.kernel.harness import PrineHarness
 from harness.kernel.model_gateway import FauxModelGateway, FauxScriptedStep
 from harness.kernel.store import RuntimeStore
 from harness.kernel.types import ToolCall
@@ -42,9 +42,9 @@ class TestM0Durable(unittest.IsolatedAsyncioTestCase):
             )
             await store1.close()
 
-            # 2. Restart FalcoHarness -> open() automatically runs reconcile_crash_tail()
+            # 2. Restart PrineHarness -> open() automatically runs reconcile_crash_tail()
             gw = FauxModelGateway([FauxScriptedStep(content="recovered")])
-            harness = FalcoHarness(settings, gateway=gw)
+            harness = PrineHarness(settings, gateway=gw)
             await harness.open()
             try:
                 report = harness.startup_reconcile_report
@@ -90,7 +90,7 @@ class TestM0Durable(unittest.IsolatedAsyncioTestCase):
             settings = make_test_settings(
                 tmp,
                 runtime={
-                    "data_dir": str(tmp / ".falco"),
+                    "data_dir": str(tmp / ".prine"),
                     "max_turn_tool_steps": 12,
                     "max_request_bytes": 6000,
                     "tool_output_inline_chars": 8000,
@@ -115,7 +115,7 @@ class TestM0Durable(unittest.IsolatedAsyncioTestCase):
                 [FauxScriptedStep(content="final")],
                 json_handler=_slow_json,
             )
-            harness = FalcoHarness(settings, gateway=gw)
+            harness = PrineHarness(settings, gateway=gw)
             await harness.open()
             try:
                 conv = await harness.create_conversation(title="Compaction Test")

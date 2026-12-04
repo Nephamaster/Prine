@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from ..config.settings import FalcoSettings
+from ..config.settings import PrineSettings
 from ..kernel.registry import ExtensionScope
 from ..kernel.tool_runtime import ToolExecutionContext
 from ..kernel.types import ToolResult, ToolSpec, sha256_json
@@ -199,7 +199,7 @@ class McpExtension:
     Isolated MCP extension with:
       - Official mcp Python SDK backend (injectable backend for deterministic testing)
       - Per-server isolated concurrent startup + exponential backoff circuit breaker
-      - Schema hash pinning (.falco/mcp-pins.json) with drift escalation to risk_level='high'
+      - Schema hash pinning (.prine/mcp-pins.json) with drift escalation to risk_level='high'
       - Default deferred=True tools activated on demand via kernel `tool_search`
       - Safe hot reload via ExtensionRegistry DisposableScope
     """
@@ -208,7 +208,7 @@ class McpExtension:
 
     def __init__(
         self,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         *,
         backend: McpClientBackend | None = None,
         servers_override: list[McpServerConfig] | None = None,

@@ -9,15 +9,15 @@ from pathlib import Path
 from typing import Any
 
 from harness.app import assemble_harness
-from harness.config.settings import FalcoSettings
+from harness.config.settings import PrineSettings
 from harness.extensions.hitl import parse_approval_text
-from harness.kernel.harness import FalcoHarness
+from harness.kernel.harness import PrineHarness
 from harness.kernel.types import WaitResolution
 
 
 def _print_help() -> None:
     print(
-        "\nFalco v2 Commands:\n"
+        "\nPrine v2 Commands:\n"
         "  /sessions                列出所有持久化会话\n"
         "  /new [title]             新建并切换会话\n"
         "  /switch <conv_id>        切换至指定会话\n"
@@ -32,7 +32,7 @@ def _print_help() -> None:
     )
 
 
-async def _print_trace(harness: FalcoHarness, conv_id: str, limit: int = 20) -> None:
+async def _print_trace(harness: PrineHarness, conv_id: str, limit: int = 20) -> None:
     traj = await harness.get_trajectory(conv_id, limit=limit, include_system=True)
     entries = traj.get("entries") or []
     print(f"\n--- Trajectory ({len(entries)} entries, conv={conv_id}) ---")
@@ -56,7 +56,7 @@ async def _print_trace(harness: FalcoHarness, conv_id: str, limit: int = 20) -> 
     print("--- End Trajectory ---\n")
 
 
-async def _handle_pending_waits(harness: FalcoHarness, conv_id: str) -> None:
+async def _handle_pending_waits(harness: PrineHarness, conv_id: str) -> None:
     while True:
         waits = await harness.store.list_pending_waits(conv_id)
         if not waits:
@@ -89,7 +89,7 @@ async def _handle_pending_waits(harness: FalcoHarness, conv_id: str) -> None:
         await harness.wait_idle(conv_id)
 
 
-async def _run_turn_streaming(harness: FalcoHarness, conv_id: str, text: str) -> None:
+async def _run_turn_streaming(harness: PrineHarness, conv_id: str, text: str) -> None:
     done_ev = asyncio.Event()
 
     async def _printer() -> None:
@@ -141,7 +141,7 @@ async def _run_turn_streaming(harness: FalcoHarness, conv_id: str, text: str) ->
 
 
 async def main_async(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Falco v2 (Prine) Interactive CLI")
+    parser = argparse.ArgumentParser(description="Prine v2 Interactive CLI")
     parser.add_argument("--config", type=Path, default=None, help="Path to config.yaml (v3)")
     parser.add_argument("--profile", type=str, default="default", help="Config profile override")
     parser.add_argument("--conversation", type=str, default=None, help="Resume existing conversation ID")
@@ -155,7 +155,7 @@ async def main_async(argv: list[str] | None = None) -> int:
     except ImportError:
         pass
 
-    settings = FalcoSettings.load(args.config, profile=args.profile)
+    settings = PrineSettings.load(args.config, profile=args.profile)
     harness = await assemble_harness(settings)
 
     try:
@@ -168,7 +168,7 @@ async def main_async(argv: list[str] | None = None) -> int:
         conv_id = conv.conversation_id
 
         print(
-            f"Falco v2 Ready | model={settings.model.id} | profile={settings.profile} | "
+            f"Prine v2 Ready | model={settings.model.id} | profile={settings.profile} | "
             f"sandbox={harness.extra_context.get('sandbox_mode')} | conv={conv_id}"
         )
         print("输入 /help 查看命令，Ctrl+C 或 /exit 退出。\n")

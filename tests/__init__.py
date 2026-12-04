@@ -1,1 +1,1 @@
-"""Automated test suite (L0/L1/L2) for Falco v2."""
+"""Automated test suite (L0/L1/L2) for Prine v2."""

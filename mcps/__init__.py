@@ -1,1 +1,1 @@
-"""Local MCP demo package for Falco integration tests."""
+"""Local MCP demo package for Prine integration tests."""

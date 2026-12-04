@@ -66,7 +66,7 @@ class TestM2SkillsMcp(unittest.IsolatedAsyncioTestCase):
 
             settings = make_test_settings(
                 tmp,
-                skills={"public_root": str(skills_root), "user_roots": [str(tmp / ".falco" / "skills")]},
+                skills={"public_root": str(skills_root), "user_roots": [str(tmp / ".prine" / "skills")]},
             )
 
             gw = FauxModelGateway(
@@ -129,7 +129,7 @@ class TestM2SkillsMcp(unittest.IsolatedAsyncioTestCase):
                 tmp,
                 mcp={
                     "enabled": True,
-                    "config_path": str(tmp / ".falco" / "mcp.json"),
+                    "config_path": str(tmp / ".prine" / "mcp.json"),
                     "tool_prefix": True,
                     "default_deferred": True,
                     "pin_schemas": True,
@@ -233,7 +233,7 @@ class TestM2SkillsMcp(unittest.IsolatedAsyncioTestCase):
                 tmp,
                 mcp={
                     "enabled": True,
-                    "config_path": str(tmp / ".falco" / "mcp.json"),
+                    "config_path": str(tmp / ".prine" / "mcp.json"),
                     "tool_prefix": True,
                     "default_deferred": False,  # immediate for concise drift test
                     "pin_schemas": True,

@@ -4,9 +4,9 @@ try:
     from mcp.server.mcpserver import MCPServer  # mcp >= 2.0
 
     mcp = MCPServer(
-        "Falco STDIO MCP",
+        "Prine STDIO MCP",
         instructions=(
-            "A minimal MCP server for validating stdio transport in Falco. "
+            "A minimal MCP server for validating stdio transport in Prine. "
             "It exposes a few simple tools for connectivity and integration tests."
         ),
     )
@@ -14,9 +14,9 @@ except ImportError:  # pragma: no cover - fallback for mcp 1.x
     from mcp.server.fastmcp import FastMCP  # type: ignore[no-redef]
 
     mcp = FastMCP(
-        "Falco STDIO MCP",
+        "Prine STDIO MCP",
         instructions=(
-            "A minimal MCP server for validating stdio transport in Falco. "
+            "A minimal MCP server for validating stdio transport in Prine. "
             "It exposes a few simple tools for connectivity and integration tests."
         ),
         json_response=True,
@@ -42,7 +42,7 @@ def summarize_patent_topic(title: str, context: str = "") -> dict[str, str]:
     cleaned_context = str(context or "").strip()
     summary = (
         f"这是一个用于 stdio MCP 联调的示例摘要工具，主题是《{cleaned_title}》。"
-        "当前返回的是占位内容，用于验证 Falco 能否通过 stdio 方式调用 MCP 工具。"
+        "当前返回的是占位内容，用于验证 Prine 能否通过 stdio 方式调用 MCP 工具。"
     )
     if cleaned_context:
         summary += f" 额外上下文：{cleaned_context}"

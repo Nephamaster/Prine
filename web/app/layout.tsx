@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import React from "react";
 
 export const metadata: Metadata = {
-  title: "Falco Studio — Agent Runtime & Trajectory DevTools",
+  title: "Prine Studio — Agent Runtime & Trajectory DevTools",
   description:
     "Minimalist durable agent workspace with multi-protocol model control, real-time SSE streaming, HITL governance, and Trajectory DevTools.",
 };

@@ -1,4 +1,4 @@
-# Falco Service + Web Setup
+# Prine Service + Web Setup
 
 ## 1) Backend (FastAPI)
 
@@ -35,11 +35,11 @@ Default web URL: `http://127.0.0.1:1357`
 Environment variable (optional):
 
 ```bash
-NEXT_PUBLIC_FALCO_API_BASE=http://127.0.0.1:8000
+NEXT_PUBLIC_PRINE_API_BASE=http://127.0.0.1:8000
 ```
 
 ## 3) Notes
 
 - Frontend default API base is `http://127.0.0.1:8000`.
 - `thread_id` controls conversation continuity and memory scope.
-- Falco core code remains in `src/`.
+- Prine core code remains in `src/`.

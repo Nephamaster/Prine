@@ -1,8 +1,8 @@
-"""Minimal durable async microkernel for Falco v2."""
+"""Minimal durable async microkernel for Prine v2."""
 
 from .blobs import BlobRef, BlobSlice, BlobStore
 from .context import CompactionManager, ContextBuilder, ContextBuildResult, choose_compaction_boundary
-from .harness import BusyConversationError, FalcoHarness
+from .harness import BusyConversationError, PrineHarness
 from .loop import LoopDriver, StandardLoopDriver, StreamTimeoutError, TurnRuntimeContext
 from .model_gateway import (
     AnthropicMessagesGateway,
@@ -79,7 +79,7 @@ __all__ = [
     "ExtensionRegistry",
     "ExtensionScope",
     "ExternalOperationRecord",
-    "FalcoHarness",
+    "PrineHarness",
     "FauxModelGateway",
     "FauxScriptedStep",
     "LoopDriver",

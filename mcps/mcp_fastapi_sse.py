@@ -20,8 +20,8 @@ class PatentSummaryResponse(BaseModel):
 
 
 app = FastAPI(
-    title="Falco MCP Demo",
-    description="A minimal FastAPI application exposed as MCP tools for Falco integration tests.",
+    title="Prine MCP Demo",
+    description="A minimal FastAPI application exposed as MCP tools for Prine integration tests.",
     version="1.0.0",
 )
 
@@ -50,7 +50,7 @@ async def summarize_patent_topic(payload: PatentSummaryRequest) -> PatentSummary
     context = payload.context.strip()
     summary = (
         f"这是一个用于 MCP 联调的示例摘要接口，主题是《{title}》。"
-        "当前返回的是占位内容，用于验证 Falco 能否通过 MCP 调用 FastAPI 暴露出来的工具。"
+        "当前返回的是占位内容，用于验证 Prine 能否通过 MCP 调用 FastAPI 暴露出来的工具。"
     )
     if context:
         summary += f" 额外上下文：{context}"
@@ -59,7 +59,7 @@ async def summarize_patent_topic(payload: PatentSummaryRequest) -> PatentSummary
 
 mcp = FastApiMCP(
     app,
-    name="Falco FastAPI MCP",
+    name="Prine FastAPI MCP",
     description="Expose selected FastAPI endpoints as MCP tools for local integration testing."
 )
 mcp.mount_sse(mount_path='/mcp')

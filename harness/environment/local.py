@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..config.settings import FalcoSettings
+from ..config.settings import PrineSettings
 from ..kernel.blobs import BlobStore
 from ..kernel.types import new_id
 from ..tokenization import count_tokens, truncate_tokens
@@ -39,7 +39,7 @@ class LocalWorkspaceEnv:
 
     def __init__(
         self,
-        settings: FalcoSettings,
+        settings: PrineSettings,
         blobs: BlobStore,
         *,
         sandbox_driver: SandboxDriver | None = None,
@@ -67,7 +67,7 @@ class LocalWorkspaceEnv:
         ]
         seen: set[str] = set()
         for r in candidates:
-            # Exclude .falco data dir from regular workspace file access
+            # Exclude .prine data dir from regular workspace file access
             if r.resolve() == self.settings.runtime.data_dir.resolve():
                 continue
             rp = Path(os.path.realpath(r))
@@ -488,12 +488,12 @@ class LocalWorkspaceEnv:
         allowed_roots = self._allowed_real_roots()
         blocked_paths: list[Path] = []
         ws_root = self.settings.workspace.root
-        for part in (".git", ".falco", ".env", ".env.local"):
+        for part in (".git", ".prine", ".env", ".env.local"):
             p = ws_root / part
             if p.exists():
                 blocked_paths.append(p)
         for root in allowed_roots:
-            for part in (".git", ".falco", ".env", ".env.local"):
+            for part in (".git", ".prine", ".env", ".env.local"):
                 p = root / part
                 if p.exists():
                     blocked_paths.append(p)

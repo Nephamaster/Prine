@@ -54,7 +54,7 @@ def sanitize_telemetry_record(raw: dict[str, Any]) -> dict[str, Any]:
 
 class TelemetryExtension:
     """
-    Non-blocking allowlisted metadata telemetry writer (.falco/telemetry.ndjson).
+    Non-blocking allowlisted metadata telemetry writer (.prine/telemetry.ndjson).
     Guarantees:
       - Zero message text, tool arguments, or secrets written to disk.
       - Bounded async queue; overflow increments dropped_count without blocking loop.

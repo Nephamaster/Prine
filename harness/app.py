@@ -2,19 +2,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from .config.settings import FalcoSettings
+from .config.settings import PrineSettings
 from .environment.local import LocalWorkspaceEnv
 from .environment.sandbox import select_sandbox_driver
 from .extensions.hitl import GovernanceHitlExtension
 from .extensions.telemetry import TelemetryExtension
 from .extensions.workspace import WorkspaceExtension
-from .kernel.harness import FalcoHarness
+from .kernel.harness import PrineHarness
 from .kernel.loop import LoopDriver
 from .kernel.model_gateway import ModelGateway
 
 
 async def assemble_harness(
-    settings: FalcoSettings,
+    settings: PrineSettings,
     *,
     gateway: ModelGateway | None = None,
     loop_driver: LoopDriver | None = None,
@@ -25,14 +25,14 @@ async def assemble_harness(
     enable_memory: bool = True,
     enable_subagents: bool = True,
     extra_extensions: list[Any] | None = None,
-) -> FalcoHarness:
-    """Thin default assembler wiring FalcoHarness + configured Extensions."""
+) -> PrineHarness:
+    """Thin default assembler wiring PrineHarness + configured Extensions."""
     try:
         sandbox_mode = select_sandbox_driver(settings.governance.sandbox).mode
     except Exception:
         sandbox_mode = "unavailable(fail-closed)"
 
-    harness = FalcoHarness(
+    harness = PrineHarness(
         settings,
         gateway=gateway,
         loop_driver=loop_driver,

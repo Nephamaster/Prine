@@ -91,7 +91,7 @@ export function McpCatalogModal({ apiBase, open, onClose, onReloaded }: Props) {
                   <span className="count-pill">{servers.length}</span>
                 </div>
                 {servers.length === 0 ? (
-                  <p className="muted-copy">当前未在 `.falco/mcp.json` 中配置 MCP Server。</p>
+                  <p className="muted-copy">当前未在 `.prine/mcp.json` 中配置 MCP Server。</p>
                 ) : (
                   <div className="server-grid">
                     {servers.map((srv) => {

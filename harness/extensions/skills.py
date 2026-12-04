@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-from ..config.settings import FalcoSettings
+from ..config.settings import PrineSettings
 from ..kernel.registry import ExtensionScope, PromptSection
 from ..kernel.tool_runtime import ToolExecutionContext
 from ..kernel.types import ToolResult, ToolSpec
@@ -120,7 +120,7 @@ class SkillExtension:
     """
     Immutable content-hashed skill snapshots + progressive disclosure:
       - Scans public_root + user_roots on setup, rejecting symlinks
-      - Locks snapshots read-only under .falco/skill-snapshots/<hash>/<name>
+      - Locks snapshots read-only under .prine/skill-snapshots/<hash>/<name>
       - Injects ONLY a compact catalog table (name + 1-line description) into Static Frame
       - Discloses full SKILL.md body on-demand via `skill_load` / `use_skill`
       - Exposes deferred high-risk `skill_manage` for explicit administration
@@ -128,7 +128,7 @@ class SkillExtension:
 
     name = "skills"
 
-    def __init__(self, settings: FalcoSettings) -> None:
+    def __init__(self, settings: PrineSettings) -> None:
         self.settings = settings
         self.packages: dict[str, SkillPackage] = {}
         self.rejected: dict[str, str] = {}

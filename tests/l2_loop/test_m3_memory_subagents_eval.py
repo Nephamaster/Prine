@@ -255,7 +255,7 @@ class TestM3MemorySubagentsEval(unittest.IsolatedAsyncioTestCase):
             settings = make_test_settings(
                 tmp,
                 runtime={
-                    "data_dir": str(tmp / ".falco"),
+                    "data_dir": str(tmp / ".prine"),
                     "max_turn_tool_steps": 12,
                     "max_request_bytes": 2 * 1024 * 1024,
                     "tool_output_inline_chars": 8000,
@@ -428,7 +428,7 @@ class TestM3MemorySubagentsEval(unittest.IsolatedAsyncioTestCase):
                 await harness.close()
 
     async def test_t_m3_06_evaluation_runner_dry_run_and_faux_regression(self) -> None:
-        """T-M3-06: Upgraded evaluation/ runner loads all suites and passes offline Faux regression via public FalcoHarness API."""
+        """T-M3-06: Upgraded evaluation/ runner loads all suites and passes offline Faux regression via public PrineHarness API."""
         repo_root = Path(__file__).resolve().parents[2]
         case_dir = repo_root / "evaluation" / "cases"
         all_cases = load_cases(case_dir, ["smoke", "memory", "subagents"])

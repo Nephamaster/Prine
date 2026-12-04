@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const upstreamBase = (process.env.FALCO_API_PROXY_TARGET || "http://127.0.0.1:8000").replace(/\/$/, "");
+const upstreamBase = (process.env.PRINE_API_PROXY_TARGET || "http://127.0.0.1:8000").replace(/\/$/, "");
 const hopByHopHeaders = new Set([
   "connection",
   "content-length",
@@ -108,7 +108,7 @@ async function proxy(request: NextRequest, context: RouteContext) {
           }
         } catch (error) {
           if (!isIgnorableStreamTermination(error)) {
-            console.error("Falco SSE proxy failed", error);
+            console.error("Prine SSE proxy failed", error);
             try {
               await writer.abort(error);
             } catch {}

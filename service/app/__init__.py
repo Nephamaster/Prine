@@ -1,2 +1,2 @@
-"""Falco API service package."""
+"""Prine API service package."""
 

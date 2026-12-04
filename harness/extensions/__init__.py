@@ -1,4 +1,4 @@
-"""Pluggable business extensions for Falco v2."""
+"""Pluggable business extensions for Prine v2."""
 
 from .hitl import GovernanceHitlExtension, is_readonly_bash_command, parse_approval_text
 from .mcp import McpClientBackend, McpExtension, McpServerConfig, McpToolDescriptor

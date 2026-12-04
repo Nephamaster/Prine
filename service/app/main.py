@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from .runtime import BusyConversationError, FalcoServiceController, ServiceRuntimeManager
+from .runtime import BusyConversationError, PrineServiceController, ServiceRuntimeManager
 from .schemas import (
     CompactRequest,
     CreateConversationRequest,
@@ -18,9 +18,9 @@ def create_app(
     *,
     config_path: Path | None = None,
     profile: str | None = None,
-    controller: FalcoServiceController | None = None,
+    controller: PrineServiceController | None = None,
 ) -> Any:
-    """Build FastAPI application wired to FalcoServiceController."""
+    """Build FastAPI application wired to PrineServiceController."""
     try:
         from fastapi import FastAPI, HTTPException, Query  # type: ignore[import-not-found]
         from fastapi.middleware.cors import CORSMiddleware  # type: ignore[import-not-found]
@@ -31,7 +31,7 @@ def create_app(
         ) from exc
 
     manager = ServiceRuntimeManager(config_path=config_path, profile=profile)
-    state: dict[str, FalcoServiceController | None] = {"controller": controller}
+    state: dict[str, PrineServiceController | None] = {"controller": controller}
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -43,16 +43,16 @@ def create_app(
             if controller is None:
                 await manager.shutdown()
 
-    app = FastAPI(title="Falco v2 Runtime API", version="2.0.0", lifespan=lifespan)
+    app = FastAPI(title="Prine v2 Runtime API", version="2.0.0", lifespan=lifespan)
 
     # Configure CORS from settings when available
     try:
-        from harness.config.settings import FalcoSettings
+        from harness.config.settings import PrineSettings
 
         cfg = (
             controller.harness.settings
             if controller is not None
-            else FalcoSettings.load(config_path, profile=profile or "default")
+            else PrineSettings.load(config_path, profile=profile or "default")
         )
         origins = list(cfg.service.cors_origins)
         origin_regex = "|".join(cfg.service.cors_origin_regexes) if cfg.service.cors_origin_regexes else None
@@ -69,10 +69,10 @@ def create_app(
         allow_headers=["*"],
     )
 
-    def _ctrl() -> FalcoServiceController:
+    def _ctrl() -> PrineServiceController:
         c = state["controller"]
         if c is None:
-            raise HTTPException(status_code=503, detail="Falco runtime not initialized")
+            raise HTTPException(status_code=503, detail="Prine runtime not initialized")
         return c
 
     @app.get("/api/v1/health")

@@ -1,2 +1,2 @@
-"""Scorers used by the Falco evaluation runner."""
+"""Scorers used by the Prine evaluation runner."""
 

@@ -29,7 +29,7 @@ import { ModelSettingsModal } from "../components/ModelSettingsModal";
 import { InFlightTool, RecordInspector } from "../components/RecordInspector";
 import { TrajectoryView } from "../components/TrajectoryView";
 
-const DEFAULT_API_BASE = "/falco-api";
+const DEFAULT_API_BASE = "/prine-api";
 
 const STARTER_PROMPTS = [
   {
@@ -45,7 +45,7 @@ const STARTER_PROMPTS = [
   {
     title: "安全编辑与快照回滚",
     desc: "演示 HITL 审批与写前 Blob 快照机制",
-    prompt: "在 workspace 下新建一个 demo_note.md 文件，写入三行 Falco v2 架构亮点。",
+    prompt: "在 workspace 下新建一个 demo_note.md 文件，写入三行 Prine v2 架构亮点。",
   },
   {
     title: "并行子代理调研",
@@ -424,7 +424,7 @@ export default function HomePage() {
           <div className="brand-lockup">
             <span className="brand-mark">F</span>
             <div className="brand-copy">
-              <strong>Falco Studio</strong>
+              <strong>Prine Studio</strong>
               <span>
                 <i className={`dot ${health?.sqlite_ok ? "dot-green" : "dot-amber"}`} />
                 {health ? `${health.profile} · v2` : "连接中..."}
@@ -633,7 +633,7 @@ export default function HomePage() {
                 <div className="chat-column">
                   {chatEntries.length === 0 && !streamingText && !streamingThinking && inFlightTools.length === 0 ? (
                     <div className="welcome-hero">
-                      <div className="hero-badge">FALCO NEXT · DURABLE MICROKERNEL</div>
+                      <div className="hero-badge">PRINE NEXT · DURABLE MICROKERNEL</div>
                       <h1>准备好开始协作</h1>
                       <p>
                         当前模型{" "}
@@ -693,7 +693,7 @@ export default function HomePage() {
                               <div className="assistant-avatar">F</div>
                               <div className="assistant-body">
                                 <div className="assistant-meta">
-                                  <strong>Falco</strong>
+                                  <strong>Prine</strong>
                                   {dur && <span className="num-font muted-copy">{dur}</span>}
                                   <button
                                     type="button"
@@ -768,7 +768,7 @@ export default function HomePage() {
                           <div className="assistant-avatar streaming-avatar">F</div>
                           <div className="assistant-body">
                             <div className="assistant-meta">
-                              <strong>Falco</strong>
+                              <strong>Prine</strong>
                               <span className="streaming-label">生成中...</span>
                             </div>
 
@@ -916,7 +916,7 @@ export default function HomePage() {
                     placeholder={
                       isBusy
                         ? "任务运行中：Enter 实时 Steer 纠偏，或点击 Follow-up 排队..."
-                        : "向 Falco 发送任务指令（Enter 发送 · Shift+Enter 换行）..."
+                        : "向 Prine 发送任务指令（Enter 发送 · Shift+Enter 换行）..."
                     }
                   />
 

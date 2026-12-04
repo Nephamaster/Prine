@@ -1,2 +1,2 @@
-"""Offline evaluation harness for Falco."""
+"""Offline evaluation harness for Prine."""
 

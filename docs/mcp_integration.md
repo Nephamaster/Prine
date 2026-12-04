@@ -1,6 +1,6 @@
 # MCP Integration
 
-Falco loads MCP servers as external tool providers. The lead agent and subagent receive those MCP tools together with built-in tools, skills, memory, HITL, and delegation.
+Prine loads MCP servers as external tool providers. The lead agent and subagent receive those MCP tools together with built-in tools, skills, memory, HITL, and delegation.
 
 ## Enable
 
@@ -9,7 +9,7 @@ Set in `config.yaml`:
 ```yaml
 mcp:
   enabled: true
-  config_path: ./.falco/mcp.json
+  config_path: ./.prine/mcp.json
   tool_prefix: true
 ```
 
@@ -21,7 +21,7 @@ langchain-mcp-adapters
 
 ## Config Shape
 
-Falco accepts either a top-level server map or a `servers` object:
+Prine accepts either a top-level server map or a `servers` object:
 
 ```json
 {
@@ -53,8 +53,8 @@ This prevents collisions with built-in tools and with other MCP servers. Disable
 
 ## Agent Flow
 
-1. `FalcoOrchestrator` creates `MCPToolRegistry`.
-2. `MCPToolRegistry` reads `.falco/mcp.json`.
+1. `PrineOrchestrator` creates `MCPToolRegistry`.
+2. `MCPToolRegistry` reads `.prine/mcp.json`.
 3. Each configured server is loaded through `langchain-mcp-adapters`.
 4. Loaded MCP tools are appended to the LangChain tool list.
 5. The built-in `mcp_catalog` tool lets the agent inspect MCP server status before choosing a tool.

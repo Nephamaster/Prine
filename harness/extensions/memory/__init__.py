@@ -1,4 +1,4 @@
-"""Cross-session Memory v3 extension for Falco."""
+"""Cross-session Memory v3 extension for Prine."""
 
 from .distiller import MemoryDistiller
 from .extension import MemoryExtension

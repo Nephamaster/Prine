@@ -11,7 +11,7 @@ from harness.extensions.hitl import parse_approval_text
 from harness.extensions.telemetry import ALLOWED_TELEMETRY_KEYS, TelemetryExtension
 from harness.kernel.model_gateway import FauxModelGateway, FauxScriptedStep
 from harness.kernel.types import ToolCall, WaitResolution, sha256_json
-from service.app.runtime import FalcoServiceController
+from service.app.runtime import PrineServiceController
 from tests.l0_unit.test_m0_unit import make_test_settings
 
 
@@ -75,7 +75,7 @@ class TestM1HitlTelemetryService(unittest.IsolatedAsyncioTestCase):
             finally:
                 await h1.close()
 
-            # Process 2 (fresh FalcoHarness after restart): resolve wait -> executes write_file & finishes turn!
+            # Process 2 (fresh PrineHarness after restart): resolve wait -> executes write_file & finishes turn!
             gw2 = FauxModelGateway([FauxScriptedStep(content="File notes.txt has been created.")])
             h2 = await assemble_harness(
                 settings, gateway=gw2, enable_skills=False, enable_mcp=False, enable_memory=False, enable_subagents=False
@@ -309,7 +309,7 @@ class TestM1HitlTelemetryService(unittest.IsolatedAsyncioTestCase):
                 enable_memory=False,
                 enable_subagents=False,
             )
-            ctrl = FalcoServiceController(harness)
+            ctrl = PrineServiceController(harness)
             try:
                 conv = await ctrl.create_conversation(title="SSE E2E")
                 cid = conv["conversation_id"]
