@@ -368,11 +368,34 @@ export default function PrineApp() {
     }
   }
 
+  const toggleDrawer = useCallback(() => {
+    setDrawerOpen((prev) => {
+      const next = !prev;
+      if (next && typeof window !== "undefined" && window.innerWidth <= 960) {
+        setCompanionOpen(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleCompanion = useCallback(() => {
+    setCompanionOpen((prev) => {
+      const next = !prev;
+      if (next && typeof window !== "undefined" && window.innerWidth <= 960) {
+        setDrawerOpen(false);
+      }
+      return next;
+    });
+  }, []);
+
   function inspectEntry(e: TrajectoryEntry) {
     setSelectedInFlight(null);
     setSelectedEntry(e);
     setCompanionTab("audit");
     setCompanionOpen(true);
+    if (typeof window !== "undefined" && window.innerWidth <= 960) {
+      setDrawerOpen(false);
+    }
   }
 
   function inspectInFlight(t: InFlightTool) {
@@ -380,6 +403,9 @@ export default function PrineApp() {
     setSelectedInFlight(t);
     setCompanionTab("audit");
     setCompanionOpen(true);
+    if (typeof window !== "undefined" && window.innerWidth <= 960) {
+      setDrawerOpen(false);
+    }
   }
 
   const pendingWaits = activeConv?.pending_waits || [];
@@ -464,7 +490,7 @@ export default function PrineApp() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         drawerOpen={drawerOpen}
-        onToggleDrawer={() => setDrawerOpen((v) => !v)}
+        onToggleDrawer={toggleDrawer}
         conversations={conversations}
         activeConvId={activeConvId}
         onSelectConversation={setActiveConvId}
@@ -557,9 +583,9 @@ export default function PrineApp() {
               onInspectInFlight={inspectInFlight}
               onOpenCapabilities={() => setActiveTab("capabilities")}
               drawerOpen={drawerOpen}
-              onToggleDrawer={() => setDrawerOpen((v) => !v)}
+              onToggleDrawer={toggleDrawer}
               companionOpen={companionOpen}
-              onToggleCompanion={() => setCompanionOpen((v) => !v)}
+              onToggleCompanion={toggleCompanion}
             />
           )}
 

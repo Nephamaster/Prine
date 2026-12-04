@@ -257,9 +257,13 @@ class ToolRuntime:
             if isinstance(value, dict):
                 out: dict[str, Any] = {}
                 for k, v in value.items():
-                    if k == "content_ref" and isinstance(v, str):
-                        ref_token = v if v.startswith("$ref:") else f"$ref:{v}"
-                        out["content"] = await _walk(ref_token)
+                    if k == "content_ref":
+                        if isinstance(v, str) and v.strip():
+                            ref_token = v.strip()
+                            if not ref_token.startswith("$ref:"):
+                                ref_token = f"$ref:{ref_token}"
+                            out["content"] = await _walk(ref_token)
+                        # Ignore empty/null optional content_ref (common with strict JSON schemas)
                     else:
                         out[k] = await _walk(v)
                 return out

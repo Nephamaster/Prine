@@ -299,6 +299,38 @@ class TestM0Unit(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e.seq for e in to_compact], [1, 2, 3, 4, 5])
         self.assertEqual([e.seq for e in to_keep], [6, 7, 8, 9])
 
+    async def test_empty_content_ref_ignored_for_strict_schemas(self) -> None:
+        """OpenAI strict schemas often supply content_ref='' alongside content; must not raise REF_ACCESS_DENIED."""
+        from harness.kernel.store import RuntimeStore
+        from harness.kernel.tool_runtime import ToolRuntime
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            settings = make_test_settings(tmp)
+            store = RuntimeStore(tmp / "rt.sqlite", event_bus=EventBus())
+            await store.open()
+            blobs = BlobStore(tmp / "blobs")
+            rt = ToolRuntime(settings, store, blobs)
+            new_args, refs, err = await rt._dereference_args(
+                "conv_1",
+                {"path": "runtime:/a.md", "content": "hello", "content_ref": ""},
+                max_bytes=1024,
+            )
+            self.assertIsNone(err)
+            self.assertEqual(refs, [])
+            self.assertEqual(new_args["content"], "hello")
+            self.assertNotIn("content_ref", new_args)
+
+            # Non-empty invalid ref must still fail closed with REF_ACCESS_DENIED
+            _, _, err2 = await rt._dereference_args(
+                "conv_1",
+                {"path": "runtime:/a.md", "content": "", "content_ref": "nonexistent"},
+                max_bytes=1024,
+            )
+            self.assertIsNotNone(err2)
+            self.assertTrue(err2.startswith("REF_ACCESS_DENIED:"))
+            await store.close()
+
 
 if __name__ == "__main__":
     unittest.main()
