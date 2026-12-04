@@ -54,12 +54,30 @@ export function AuditSheet({ entry, inFlightTool, onClose }: Props) {
   }
 
   function handleCopy(data: unknown) {
-    try {
-      void navigator.clipboard.writeText(JSON.stringify(data, null, 2));
+    const text = JSON.stringify(data, null, 2);
+    const markCopied = () => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1400);
-    } catch {
-      // ignore clipboard errors
+    };
+    const fallbackCopy = () => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        markCopied();
+      } catch {
+        // ignore clipboard errors in restricted environments
+      }
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(markCopied).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
     }
   }
 

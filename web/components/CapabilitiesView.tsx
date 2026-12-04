@@ -486,7 +486,9 @@ export function CapabilitiesView({
           <div className="cap-card-head">
             <div>
               <h2>MCP 连接器与懒加载工具</h2>
-              <p>单服隔离、指数退避与 schema_hash 防篡改锁定；修改 `.prine/mcp.json` 后可在此无损热重载。</p>
+              <p>
+                单服隔离、指数退避与 <code>schema_hash</code> 防篡改锁定；修改 <code>.prine/mcp.json</code> 后可在此无损热重载。
+              </p>
             </div>
             <button
               type="button"

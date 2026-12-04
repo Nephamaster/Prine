@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="prineFavOrb" cx="35%" cy="30%" r="68%">
+      <stop offset="0%" stop-color="#8bb4ff" />
+      <stop offset="48%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="32" r="28" fill="url(#prineFavOrb)" />
+  <circle cx="24" cy="22" r="7" fill="rgba(255,255,255,0.45)" />
+</svg>

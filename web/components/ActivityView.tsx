@@ -55,15 +55,59 @@ export function ActivityView({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [compacting, setCompacting] = useState(false);
 
+  const derivedUsage = useMemo(() => {
+    let inputUncached = 0;
+    let inputCacheRead = 0;
+    let inputCacheWrite = 0;
+    let outputTokens = 0;
+    let modelCalls = 0;
+    let lastContextTokens = 0;
+
+    for (const e of entries) {
+      const u = e.meta?.usage as Record<string, number> | undefined;
+      if (!u || typeof u !== "object") continue;
+      const iu = Number(u.input_uncached ?? 0);
+      const icr = Number(u.input_cache_read ?? 0);
+      const icw = Number(u.input_cache_write ?? 0);
+      const out = Number(u.output_tokens ?? 0);
+      if (iu + icr + icw + out > 0) {
+        inputUncached += iu;
+        inputCacheRead += icr;
+        inputCacheWrite += icw;
+        outputTokens += out;
+        modelCalls += 1;
+        lastContextTokens = iu + icr + icw;
+      }
+    }
+
+    const totalIn = inputUncached + inputCacheRead + inputCacheWrite;
+    return {
+      totalTokens: totalIn + outputTokens,
+      modelCalls,
+      kvRatio: totalIn > 0 ? inputCacheRead / totalIn : 0,
+      lastContextTokens,
+    };
+  }, [entries]);
+
+  const hasBackendUsage = (conversation?.usage?.model_calls ?? 0) > 0;
   const usageTotal = conversation?.usage?.total;
-  const totalTokens = usageTotal
+  const totalTokens = hasBackendUsage && usageTotal
     ? usageTotal.input_uncached +
       usageTotal.input_cache_read +
       usageTotal.input_cache_write +
       usageTotal.output_tokens
-    : 0;
-  const kvPct = ((conversation?.usage?.kv_cache_hit_ratio ?? 0) * 100).toFixed(1);
-  const ctxTokens = conversation?.usage?.last_context_tokens ?? 0;
+    : derivedUsage.totalTokens;
+  const modelCalls = hasBackendUsage
+    ? (conversation?.usage?.model_calls ?? 0)
+    : derivedUsage.modelCalls;
+  const kvPct = (
+    (hasBackendUsage
+      ? (conversation?.usage?.kv_cache_hit_ratio ?? 0)
+      : derivedUsage.kvRatio) * 100
+  ).toFixed(1);
+  const ctxTokens = hasBackendUsage
+    ? (conversation?.usage?.last_context_tokens ?? 0)
+    : derivedUsage.lastContextTokens;
   const blockingLimit = health?.compaction_thresholds?.blocking_tokens ?? 36000;
   const watermarkPct = Math.min(100, Math.round((ctxTokens / Math.max(1, blockingLimit)) * 100));
 
@@ -135,7 +179,7 @@ export function ActivityView({
           <span className="telemetry-label">本会话累计 Tokens</span>
           <strong className="num-font">{totalTokens.toLocaleString()}</strong>
           <span className="telemetry-sub num-font">
-            模型调用 {conversation?.usage?.model_calls ?? 0} 次
+            模型调用 {modelCalls} 次
           </span>
         </div>
 
@@ -262,7 +306,11 @@ export function ActivityView({
                   onClick={() => setCollapsed((p) => ({ ...p, [g.key]: !p[g.key] }))}
                 >
                   <span className="turn-arrow">{isClosed ? "▸" : "▾"}</span>
-                  <strong>{g.turnId === "lifecycle" ? "System Lifecycle" : `Turn · ${g.turnId}`}</strong>
+                  <strong title={g.turnId}>
+                    {g.turnId === "lifecycle"
+                      ? "System Lifecycle"
+                      : `Turn · ${g.turnId.replace(/^turn_/, "").slice(0, 8)}`}
+                  </strong>
                   <div className="turn-pills">
                     <span className="num-font">{g.items.length} 条记录</span>
                     {g.toolCount > 0 && <span className="num-font">{g.toolCount} 工具</span>}

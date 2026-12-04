@@ -5,6 +5,7 @@
 
 :root,
 [data-theme="light"] {
+  color-scheme: light;
   --canvas: #faf9f6;
   --rail: #f3f1ec;
   --surface: #ffffff;
@@ -33,6 +34,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --canvas: #0c0e12;
   --rail: #111319;
   --surface: #161922;
@@ -273,6 +275,10 @@ pre,
 
 .prine-shell.rail-hidden {
   grid-template-columns: 0px 1fr;
+}
+
+.prine-shell.rail-hidden .prine-rail {
+  border-right-width: 0;
 }
 
 /* Left Rail */
@@ -721,7 +727,7 @@ pre,
 .chat-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 28px 24px 20px;
+  padding: 28px 24px 40px;
 }
 
 .reading-column {
@@ -2332,12 +2338,39 @@ pre,
 .text-green { color: var(--green); }
 .text-amber { color: var(--amber); }
 
-@media (max-width: 1100px) {
+/* Refined Scrollbars (eliminates harsh white scrollbar track in Deep Ink) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+@media (max-width: 1180px) {
   .activity-metrics-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .audit-sheet {
-    width: 340px;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 390px;
+    max-width: 92vw;
+    z-index: 45;
+    box-shadow: var(--shadow-float);
   }
 }
 
