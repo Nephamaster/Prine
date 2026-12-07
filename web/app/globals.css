@@ -1254,6 +1254,31 @@ pre,
   text-align: left;
 }
 .prose-body th { background: var(--surface-subtle); }
+.prose-body blockquote {
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-subtle);
+  border-radius: 0 10px 10px 0;
+  color: var(--ink-secondary);
+}
+.prose-body blockquote p:last-child { margin-bottom: 0; }
+.prose-body ul,
+.prose-body ol {
+  margin: 8px 0 12px;
+  padding-left: 22px;
+}
+.prose-body li { margin: 3px 0; }
+.prose-body hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 16px 0;
+}
+.prose-body a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 /* Compaction Divider */
 .compaction-divider {
@@ -1334,6 +1359,17 @@ pre,
   font-size: 14.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  line-height: 1.38;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.companion-approvals .decision-card {
+  padding: 14px 15px;
+}
+
+.companion-approvals .decision-headline {
+  font-size: 13.5px;
 }
 
 .risk-tag {
@@ -3201,9 +3237,21 @@ pre,
   background: var(--ink-muted);
 }
 
+.mobile-drawer-scrim {
+  display: none;
+}
+
 @media (max-width: 1180px) {
   .activity-metrics-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mobile-drawer-scrim.scrim-companion {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 18, 28, 0.36);
+    backdrop-filter: blur(2px);
+    z-index: 42;
   }
   .companion-panel.audit-sheet {
     position: fixed;
@@ -3220,6 +3268,15 @@ pre,
 }
 
 @media (max-width: 820px) {
+  .mobile-drawer-scrim.scrim-drawer {
+    display: block;
+    position: fixed;
+    inset: 0;
+    left: 56px;
+    background: rgba(15, 18, 28, 0.36);
+    backdrop-filter: blur(2px);
+    z-index: 38;
+  }
   .prine-rail {
     position: fixed;
     left: 56px;

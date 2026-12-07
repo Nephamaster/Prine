@@ -136,31 +136,83 @@ export function CapabilitiesView({
 
   async function handleSaveModel(e: React.FormEvent) {
     e.preventDefault();
-    setSavingModel(true);
     setModelNotice(null);
-    try {
-      const tempTrim = temperature.trim();
-      const maxTrim = maxOutputTokens.trim();
-      const effortTrim = reasoningEffort.trim();
-      const summaryTrim = reasoningSummary.trim();
 
+    const idTrim = modelId.trim();
+    const baseTrim = baseUrl.trim();
+    const tempTrim = temperature.trim();
+    const maxTrim = maxOutputTokens.trim();
+    const effortTrim = reasoningEffort.trim();
+    const summaryTrim = reasoningSummary.trim();
+
+    if (!idTrim) {
+      setModelNotice({ kind: "err", text: "模型 ID (model.id) 不能为空。" });
+      return;
+    }
+    if (!baseTrim) {
+      setModelNotice({ kind: "err", text: "API Base URL 不能为空。" });
+      return;
+    }
+    try {
+      const parsed = new URL(baseTrim);
+      if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.host || /\s/.test(baseTrim)) {
+        setModelNotice({ kind: "err", text: "API Base URL 必须是合法的 http:// 或 https:// 地址。" });
+        return;
+      }
+    } catch {
+      setModelNotice({ kind: "err", text: "API Base URL 必须是合法的 http:// 或 https:// 地址。" });
+      return;
+    }
+
+    let parsedTemp: number | null = null;
+    if (tempTrim !== "") {
+      parsedTemp = Number(tempTrim);
+      if (!Number.isFinite(parsedTemp) || parsedTemp < 0 || parsedTemp > 2) {
+        setModelNotice({ kind: "err", text: "Temperature 必须为 0.0 ~ 2.0 之间的数值，或留空。" });
+        return;
+      }
+    }
+
+    const parsedCtx = Number(contextWindow.trim());
+    if (!Number.isFinite(parsedCtx) || !Number.isInteger(parsedCtx) || parsedCtx < 1024) {
+      setModelNotice({ kind: "err", text: "Context Window Tokens 必须是 >= 1024 的整数。" });
+      return;
+    }
+
+    let parsedMaxOut: number | null = null;
+    if (maxTrim !== "") {
+      parsedMaxOut = Number(maxTrim);
+      if (!Number.isFinite(parsedMaxOut) || !Number.isInteger(parsedMaxOut) || parsedMaxOut < 1) {
+        setModelNotice({ kind: "err", text: "Max Output Tokens 必须是 >= 1 的正整数，或留空。" });
+        return;
+      }
+    }
+
+    const parsedTimeout = Number(timeoutSec.trim());
+    if (!Number.isFinite(parsedTimeout) || parsedTimeout < 5) {
+      setModelNotice({ kind: "err", text: "Request Timeout (s) 必须 >= 5 秒。" });
+      return;
+    }
+
+    setSavingModel(true);
+    try {
       const updated = await updateModelSettings({
         api: apiFormat,
-        id: modelId.trim(),
-        base_url: baseUrl.trim(),
+        id: idTrim,
+        base_url: baseTrim,
         api_key_env: apiKeyEnv.trim(),
         api_key: runtimeKey.trim() || undefined,
         clear_api_key_override: clearKeyOverride,
-        temperature: tempTrim === "" ? null : Number(tempTrim),
+        temperature: parsedTemp,
         clear_temperature: tempTrim === "",
-        max_output_tokens: maxTrim === "" ? null : Number(maxTrim),
+        max_output_tokens: parsedMaxOut,
         clear_max_output_tokens: maxTrim === "",
         reasoning_effort: effortTrim || null,
         clear_reasoning_effort: effortTrim === "",
         reasoning_summary: summaryTrim || null,
         clear_reasoning_summary: summaryTrim === "",
-        context_window_tokens: Number(contextWindow) || 128000,
-        request_timeout_s: Number(timeoutSec) || 120,
+        context_window_tokens: parsedCtx,
+        request_timeout_s: parsedTimeout,
         persist_to_config: persistYaml,
       });
       setRuntimeKey("");
@@ -308,7 +360,14 @@ export function CapabilitiesView({
             ))}
           </div>
 
-          <form className="cap-form" onSubmit={(e) => void handleSaveModel(e)}>
+          <form
+            className="cap-form"
+            noValidate
+            onChange={() => {
+              if (modelNotice?.kind === "err") setModelNotice(null);
+            }}
+            onSubmit={(e) => void handleSaveModel(e)}
+          >
             <div className="cap-form-grid">
               <label className="field-block">
                 <span>协议格式 (api)</span>

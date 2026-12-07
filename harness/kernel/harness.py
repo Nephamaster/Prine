@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import yaml
 
@@ -172,17 +174,28 @@ class PrineHarness:
         new_base_url = (base_url.strip() if base_url is not None else cur.base_url)
         if not new_base_url:
             raise ValueError("model.base_url must be non-empty")
+        parsed_url = urlparse(new_base_url)
+        if (
+            parsed_url.scheme not in ("http", "https")
+            or not parsed_url.netloc
+            or any(ch.isspace() for ch in new_base_url)
+        ):
+            raise ValueError("model.base_url must be a valid http(s) URL")
         new_api = normalize_model_api(api) if api is not None else cur.api
         new_key_env = (api_key_env.strip() if api_key_env is not None else cur.api_key_env) or "LLM_API_KEY"
         new_ctx = int(context_window_tokens) if context_window_tokens is not None else cur.context_window_tokens
         if new_ctx < 1024:
             raise ValueError("model.context_window_tokens must be >= 1024")
         new_timeout = float(request_timeout_s) if request_timeout_s is not None else cur.request_timeout_s
-        if new_timeout <= 0:
+        if not math.isfinite(new_timeout) or new_timeout <= 0:
             raise ValueError("model.request_timeout_s must be > 0")
 
         new_max_out = None if clear_max_output_tokens else (int(max_output_tokens) if max_output_tokens is not None else cur.max_output_tokens)
+        if new_max_out is not None and new_max_out < 1:
+            raise ValueError("model.max_output_tokens must be >= 1")
         new_temp = None if clear_temperature else (float(temperature) if temperature is not None else cur.temperature)
+        if new_temp is not None and (not math.isfinite(new_temp) or new_temp < 0.0 or new_temp > 2.0):
+            raise ValueError("model.temperature must be between 0.0 and 2.0")
         new_effort = None if clear_reasoning_effort else ((reasoning_effort.strip() or None) if reasoning_effort is not None else cur.reasoning_effort)
         new_summary = None if clear_reasoning_summary else ((reasoning_summary.strip() or None) if reasoning_summary is not None else cur.reasoning_summary)
 

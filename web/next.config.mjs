@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  allowedDevOrigins: ["10.108.18.212"],
+  allowedDevOrigins: ["127.0.0.1", "localhost", "10.108.18.212"],
 };
 
 export default nextConfig;

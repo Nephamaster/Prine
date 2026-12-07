@@ -55,6 +55,27 @@ class McpClientBackend(Protocol):
     ) -> dict[str, Any]: ...
 
 
+def _format_mcp_error(exc: BaseException) -> str:
+    """Unwrap ExceptionGroup/TaskGroup wrappers and format empty-message errors cleanly."""
+    leaves: list[BaseException] = []
+
+    def _collect(err: BaseException) -> None:
+        sub = getattr(err, "exceptions", None)
+        if isinstance(sub, tuple) and sub:
+            for child in sub:
+                _collect(child)
+        else:
+            leaves.append(err)
+
+    _collect(exc)
+    parts: list[str] = []
+    for leaf in leaves:
+        name = leaf.__class__.__name__
+        msg = str(leaf).strip()
+        parts.append(f"{name}: {msg}" if msg else name)
+    return "; ".join(parts) if parts else exc.__class__.__name__
+
+
 class OfficialMcpClientBackend:
     """Connects directly to MCP servers via the official `mcp` Python SDK (supports both mcp 1.x and 2.x)."""
 
@@ -133,14 +154,20 @@ class OfficialMcpClientBackend:
     async def list_tools(self, server: McpServerConfig) -> list[McpToolDescriptor]:
         async with self._open_session(server) as session:
             listed = await session.list_tools()
-            return [
-                McpToolDescriptor(
-                    name=t.name,
-                    description=t.description or "",
-                    input_schema=dict(t.inputSchema or {"type": "object", "properties": {}}),
+            out: list[McpToolDescriptor] = []
+            for t in listed.tools:
+                # mcp >= 2.0 uses `input_schema`; mcp 1.x uses `inputSchema`
+                raw_schema = getattr(t, "input_schema", None)
+                if raw_schema is None:
+                    raw_schema = getattr(t, "inputSchema", None)
+                out.append(
+                    McpToolDescriptor(
+                        name=t.name,
+                        description=t.description or "",
+                        input_schema=dict(raw_schema or {"type": "object", "properties": {}}),
+                    )
                 )
-                for t in listed.tools
-            ]
+            return out
 
     async def call_tool(
         self, server: McpServerConfig, tool_name: str, arguments: dict[str, Any]
@@ -154,9 +181,12 @@ class OfficialMcpClientBackend:
                     texts.append(str(txt))
                 else:
                     texts.append(str(item))
+            is_err = getattr(res, "is_error", None)
+            if is_err is None:
+                is_err = getattr(res, "isError", False)
             return {
                 "text": "\n".join(texts),
-                "is_error": bool(getattr(res, "isError", False)),
+                "is_error": bool(is_err),
             }
 
 
@@ -303,7 +333,7 @@ class McpExtension:
                     tool_count=0,
                     consecutive_failures=1,
                     backoff_until=time.time() + 10.0,
-                    last_error=f"{err.__class__.__name__}: {err}",
+                    last_error=_format_mcp_error(err),
                 )
                 continue
 
@@ -406,14 +436,15 @@ class McpExtension:
                     error_code="MCP_TOOL_ERROR" if is_err else None,
                 )
             except Exception as exc:
+                formatted = _format_mcp_error(exc)
                 if st:
                     st.consecutive_failures += 1
                     backoff_s = min(300.0, 2.0 ** st.consecutive_failures)
                     st.backoff_until = time.time() + backoff_s
                     st.status = "circuit_open" if st.consecutive_failures >= 3 else "degraded"
-                    st.last_error = f"{exc.__class__.__name__}: {exc}"
+                    st.last_error = formatted
                 return ToolResult(
-                    model_output=f"MCP call '{full_name}' failed: {exc}",
+                    model_output=f"MCP call '{full_name}' failed: {formatted}",
                     is_error=True,
                     error_code="MCP_CALL_ERROR",
                 )

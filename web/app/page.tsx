@@ -150,7 +150,12 @@ export default function PrineApp() {
           const traj = data.trajectory as
             | { entries?: TrajectoryEntry[]; has_more?: boolean; next_before_seq?: number | null }
             | undefined;
-          if (conv) setActiveConv(conv);
+          if (conv) {
+            setActiveConv(conv);
+            setConversations((prev) =>
+              prev.map((c) => (c.conversation_id === conv.conversation_id ? { ...c, status: conv.status, title: conv.title || c.title } : c))
+            );
+          }
           if (traj) {
             setEntries(traj.entries || []);
             setHasMore(Boolean(traj.has_more));
@@ -305,6 +310,9 @@ export default function PrineApp() {
         responseStyle,
       });
       setActiveConv((prev) => (prev ? { ...prev, status: "running" } : prev));
+      setConversations((prev) =>
+        prev.map((c) => (c.conversation_id === targetId ? { ...c, status: "running" } : c))
+      );
     } catch (err) {
       flashToast("err", err instanceof Error ? err.message : String(err));
     }
@@ -649,6 +657,21 @@ export default function PrineApp() {
           )}
         </div>
       </main>
+
+      {drawerOpen && (
+        <div
+          className="mobile-drawer-scrim scrim-drawer"
+          onClick={() => setDrawerOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      {showCompanion && (
+        <div
+          className="mobile-drawer-scrim scrim-companion"
+          onClick={() => setCompanionOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
       <CommandPalette
         open={paletteOpen}

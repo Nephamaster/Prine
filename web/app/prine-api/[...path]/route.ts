@@ -58,7 +58,13 @@ function isIgnorableStreamTermination(error: unknown) {
     return false;
   }
   const text = `${error.name} ${error.message}`.toLowerCase();
-  return text.includes("terminated") || text.includes("socket") || text.includes("pipe");
+  return (
+    text.includes("terminated") ||
+    text.includes("socket") ||
+    text.includes("pipe") ||
+    text.includes("abort") ||
+    text.includes("cancel")
+  );
 }
 
 type RouteContext = {
@@ -77,6 +83,7 @@ async function proxy(request: NextRequest, context: RouteContext) {
     headers,
     redirect: "manual",
     cache: "no-store",
+    signal: request.signal,
   };
 
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -95,11 +102,16 @@ async function proxy(request: NextRequest, context: RouteContext) {
       void (async () => {
         const reader = upstreamResponse.body!.getReader();
         const writer = writable.getWriter();
+        const onClientAbort = () => {
+          void reader.cancel().catch(() => {});
+          void writer.close().catch(() => {});
+        };
+        request.signal.addEventListener("abort", onClientAbort, { once: true });
 
         try {
-          while (true) {
+          while (!request.signal.aborted) {
             const { done, value } = await reader.read();
-            if (done) {
+            if (done || request.signal.aborted) {
               break;
             }
             if (value) {
@@ -107,7 +119,7 @@ async function proxy(request: NextRequest, context: RouteContext) {
             }
           }
         } catch (error) {
-          if (!isIgnorableStreamTermination(error)) {
+          if (!request.signal.aborted && !isIgnorableStreamTermination(error)) {
             console.error("Prine SSE proxy failed", error);
             try {
               await writer.abort(error);
@@ -115,10 +127,13 @@ async function proxy(request: NextRequest, context: RouteContext) {
             return;
           }
         } finally {
+          request.signal.removeEventListener("abort", onClientAbort);
           try {
             await writer.close();
           } catch {}
-          reader.releaseLock();
+          try {
+            reader.releaseLock();
+          } catch {}
         }
       })();
 
@@ -135,6 +150,9 @@ async function proxy(request: NextRequest, context: RouteContext) {
       headers: responseHeaders,
     });
   } catch (error) {
+    if (request.signal.aborted || isIgnorableStreamTermination(error)) {
+      return new Response(null, { status: 499 });
+    }
     const message = error instanceof Error ? error.message : "Unknown proxy error";
     return Response.json({ error: message }, { status: 502 });
   }

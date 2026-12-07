@@ -331,6 +331,122 @@ class TestM0Unit(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(err2.startswith("REF_ACCESS_DENIED:"))
             await store.close()
 
+    async def test_mcp_error_formatting_and_sdk_v2_compatibility(self) -> None:
+        """BUG-02 regression: unwrap ExceptionGroup, handle empty TimeoutError, support mcp 2.x input_schema/is_error."""
+        from contextlib import asynccontextmanager
+        from types import SimpleNamespace
+        from harness.extensions.mcp import McpServerConfig, OfficialMcpClientBackend, _format_mcp_error
+
+        # ExceptionGroup unwrapping + empty TimeoutError formatting
+        eg = ExceptionGroup("unhandled errors in a TaskGroup", [AttributeError("bad attr"), TimeoutError()])
+        formatted = _format_mcp_error(eg)
+        self.assertIn("AttributeError: bad attr", formatted)
+        self.assertIn("TimeoutError", formatted)
+        self.assertNotIn("TimeoutError: ", formatted)
+
+        # OfficialMcpClientBackend supports both mcp 2.x (input_schema/is_error) and 1.x (inputSchema/isError)
+        class _FakeSession:
+            async def list_tools(self):
+                return SimpleNamespace(
+                    tools=[
+                        SimpleNamespace(name="v2_tool", description="v2", input_schema={"type": "object", "properties": {"a": {"type": "string"}}}),
+                        SimpleNamespace(name="v1_tool", description="v1", inputSchema={"type": "object", "properties": {"b": {"type": "integer"}}}),
+                    ]
+                )
+
+            async def call_tool(self, tool_name, arguments):
+                if tool_name == "v2_tool":
+                    return SimpleNamespace(content=[SimpleNamespace(text="ok")], is_error=True)
+                return SimpleNamespace(content=[SimpleNamespace(text="ok")], isError=True)
+
+        class _StubBackend(OfficialMcpClientBackend):
+            @asynccontextmanager
+            async def _open_session(self, server):
+                yield _FakeSession()
+
+        backend = _StubBackend()
+        srv = McpServerConfig(name="stub", transport="stdio", command="python")
+        tools = await backend.list_tools(srv)
+        self.assertEqual([t.name for t in tools], ["v2_tool", "v1_tool"])
+        self.assertIn("a", tools[0].input_schema["properties"])
+        self.assertIn("b", tools[1].input_schema["properties"])
+        self.assertTrue((await backend.call_tool(srv, "v2_tool", {}))["is_error"])
+        self.assertTrue((await backend.call_tool(srv, "v1_tool", {}))["is_error"])
+
+    async def test_update_model_settings_rejects_malformed_url_and_bounds(self) -> None:
+        """BUG-03 regression: reject malformed base_url, out-of-range temperature, and non-positive max_output_tokens."""
+        from harness.app import assemble_harness
+        from harness.kernel.model_gateway import FauxModelGateway
+
+        with tempfile.TemporaryDirectory() as td:
+            settings = make_test_settings(Path(td))
+            harness = await assemble_harness(
+                settings,
+                gateway=FauxModelGateway([]),
+                enable_hitl=False,
+                enable_telemetry=False,
+                enable_skills=False,
+                enable_mcp=False,
+                enable_memory=False,
+                enable_subagents=False,
+            )
+            try:
+                for bad_url in ("not-a-valid-url", "ftp://example.com/v1", "https://api.example.com/v1 extra"):
+                    with self.assertRaises(ValueError):
+                        await harness.update_model_settings(base_url=bad_url)
+                for bad_temp in (-0.1, -99.0, 2.5, float("nan"), float("inf")):
+                    with self.assertRaises(ValueError):
+                        await harness.update_model_settings(temperature=bad_temp)
+                for bad_max_out in (0, -50):
+                    with self.assertRaises(ValueError):
+                        await harness.update_model_settings(max_output_tokens=bad_max_out)
+                # Valid update must still succeed
+                ok = await harness.update_model_settings(
+                    base_url="https://api.openai.com/v1",
+                    temperature=0.7,
+                    max_output_tokens=4096,
+                )
+                self.assertEqual(ok["temperature"], 0.7)
+                self.assertEqual(ok["max_output_tokens"], 4096)
+            finally:
+                await harness.close()
+
+    async def test_subagent_worker_counter_avoids_overwrite_after_restart(self) -> None:
+        """BUG-12a regression: _next_worker_dir scans disk so restarts do not reuse worker_001."""
+        from harness.extensions.subagents import SubagentExtension
+        from harness.app import assemble_harness
+        from harness.kernel.model_gateway import FauxModelGateway
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            settings = make_test_settings(tmp)
+            blobs = BlobStore(tmp / "blobs")
+            env = LocalWorkspaceEnv(settings, blobs)
+            harness = await assemble_harness(
+                settings,
+                gateway=FauxModelGateway([]),
+                enable_hitl=False,
+                enable_telemetry=False,
+                enable_skills=False,
+                enable_mcp=False,
+                enable_memory=False,
+                enable_subagents=False,
+            )
+            try:
+                ext1 = SubagentExtension(harness, env)
+                w1, d1 = ext1._next_worker_dir("conv_restart_test")
+                self.assertEqual(w1, "worker_001")
+                (d1 / "result.md").write_text("first run", encoding="utf-8")
+
+                # Simulate server restart with fresh SubagentExtension instance (_worker_counter=0)
+                ext2 = SubagentExtension(harness, env)
+                w2, d2 = ext2._next_worker_dir("conv_restart_test")
+                self.assertEqual(w2, "worker_002")
+                self.assertNotEqual(d1, d2)
+                self.assertEqual((d1 / "result.md").read_text(encoding="utf-8"), "first run")
+            finally:
+                await harness.close()
+
 
 if __name__ == "__main__":
     unittest.main()

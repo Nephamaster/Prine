@@ -191,9 +191,16 @@ class SubagentExtension:
         )
 
     def _next_worker_dir(self, parent_conv_id: str) -> tuple[str, Path]:
-        self._worker_counter += 1
-        worker_name = f"worker_{self._worker_counter:03d}"
         base_runtime = self.env.resolve_path(parent_conv_id, "runtime:/subagents", write=False)
+        existing_max = 0
+        if base_runtime.exists() and base_runtime.is_dir():
+            for child in base_runtime.iterdir():
+                m = re.fullmatch(r"worker_(\d+)", child.name)
+                if m:
+                    existing_max = max(existing_max, int(m.group(1)))
+        next_num = max(self._worker_counter, existing_max) + 1
+        self._worker_counter = next_num
+        worker_name = f"worker_{next_num:03d}"
         worker_dir = (base_runtime / worker_name).resolve()
         worker_dir.mkdir(parents=True, exist_ok=True)
         return worker_name, worker_dir

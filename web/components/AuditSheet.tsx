@@ -24,15 +24,19 @@ export function AuditSheet({ entry, inFlightTool, onClose, embedded = false }: P
     slice: BlobSliceResponse | null;
   }>({ loading: false, error: null, slice: null });
 
+  const uiDetailsObj =
+    entry && typeof entry.payload?.ui_details === "object" && entry.payload?.ui_details !== null
+      ? (entry.payload.ui_details as Record<string, unknown>)
+      : null;
+
   const blobRef =
     entry && typeof entry.payload?.blob_ref === "string"
       ? entry.payload.blob_ref
-      : entry &&
-          typeof entry.payload?.ui_details === "object" &&
-          entry.payload?.ui_details !== null &&
-          typeof (entry.payload.ui_details as Record<string, unknown>).offloaded_ref_id === "string"
-        ? String((entry.payload.ui_details as Record<string, unknown>).offloaded_ref_id)
-        : null;
+      : typeof uiDetailsObj?.offloaded_ref_id === "string"
+        ? uiDetailsObj.offloaded_ref_id
+        : typeof uiDetailsObj?.ref_id === "string"
+          ? uiDetailsObj.ref_id
+          : null;
 
   useEffect(() => {
     setTab("overview");
