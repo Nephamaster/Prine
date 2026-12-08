@@ -12,9 +12,10 @@ model:
   reasoning_summary: auto
 workspace:
   root: .
+  workspaces_root: ./.prine/workspaces
+  isolation_mode: thread
   allowed_roots:
   - ./workspace
-  - ./.prine
   default_working_directory: ./workspace
   uploads_root: ./workspace/uploads
   runtime_root: ./workspace/runtime

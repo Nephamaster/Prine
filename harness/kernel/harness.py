@@ -313,7 +313,7 @@ class PrineHarness:
     ) -> ConversationRecord:
         initial_docs: dict[str, dict[str, Any]] = {
             "prine.agent": {
-                "cwd": str(self.settings.workspace.default_working_directory),
+                "cwd": "/workspace",
                 "active_tools": [],
                 "scope_policy": scope_policy or {},
             },
@@ -364,8 +364,93 @@ class PrineHarness:
         }
 
     async def delete_conversation(self, conversation_id: str) -> bool:
-        await self.abort(conversation_id)
-        return await self.store.delete_conversation(conversation_id)
+        descendants = await self.store.list_descendant_ids(conversation_id)
+        for cid in reversed([conversation_id, *descendants]):
+            try:
+                await self.abort(cid)
+            except Exception:
+                pass
+            self._child_map.pop(cid, None)
+
+        deleted_ids = await self.store.delete_conversation_tree(conversation_id)
+        env = self.extra_context.get("workspace_env")
+        if env is not None and hasattr(env, "cleanup_thread"):
+            for cid in deleted_ids:
+                try:
+                    await env.cleanup_thread(cid)
+                except Exception:
+                    pass
+        return bool(deleted_ids)
+
+    async def list_mounts(self, conversation_id: str) -> list[dict[str, Any]]:
+        conv = await self.store.get_conversation(conversation_id)
+        if conv is None:
+            raise KeyError(f"Conversation not found: {conversation_id}")
+        env = self.extra_context.get("workspace_env")
+        if env is None or not hasattr(env, "get_mounts"):
+            return []
+        from ..environment.base import MountSpec
+
+        ws_doc = await self.store.get_document(conversation_id, "prine.workspace", default={})
+        raw_override = ws_doc.get("mounts_override")
+        if isinstance(raw_override, list) and raw_override:
+            mounts = tuple(MountSpec.from_dict(m) for m in raw_override if isinstance(m, dict))
+        else:
+            raw_user = ws_doc.get("user_mounts")
+            extra = (
+                tuple(MountSpec.from_dict(m) for m in raw_user if isinstance(m, dict))
+                if isinstance(raw_user, list)
+                else ()
+            )
+            mounts = env.get_mounts(conversation_id, extra_mounts=extra)
+        return [m.to_dict() for m in mounts]
+
+    async def add_user_mount(
+        self,
+        conversation_id: str,
+        *,
+        host_path: str,
+        alias: str,
+        mode: Literal["ro", "rw"] = "ro",
+    ) -> dict[str, Any]:
+        conv = await self.store.get_conversation(conversation_id)
+        if conv is None:
+            raise KeyError(f"Conversation not found: {conversation_id}")
+        env = self.extra_context.get("workspace_env")
+        if env is None or not hasattr(env, "validate_user_mount"):
+            raise RuntimeError("Workspace environment does not support mounts")
+
+        spec = env.validate_user_mount(host_path, alias=alias, mode=mode)
+
+        def _mutate(doc: dict[str, Any]) -> dict[str, Any]:
+            existing = [
+                m
+                for m in (doc.get("user_mounts") or [])
+                if isinstance(m, dict) and m.get("alias") != spec.alias
+            ]
+            existing.append(spec.to_dict())
+            doc["user_mounts"] = existing
+            return doc
+
+        await self.store.update_document(conversation_id, "prine.workspace", _mutate, default={})
+        return spec.to_dict()
+
+    async def remove_user_mount(self, conversation_id: str, alias: str) -> bool:
+        conv = await self.store.get_conversation(conversation_id)
+        if conv is None:
+            raise KeyError(f"Conversation not found: {conversation_id}")
+        removed = False
+
+        def _mutate(doc: dict[str, Any]) -> dict[str, Any]:
+            nonlocal removed
+            current = list(doc.get("user_mounts") or [])
+            kept = [m for m in current if not (isinstance(m, dict) and m.get("alias") == alias)]
+            removed = len(kept) != len(current)
+            doc["user_mounts"] = kept
+            return doc
+
+        await self.store.update_document(conversation_id, "prine.workspace", _mutate, default={})
+        return removed
 
     async def get_trajectory(
         self,

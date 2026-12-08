@@ -462,7 +462,7 @@ class StandardLoopDriver:
         steer_submissions: list[str] = []
 
         agent_doc = await store.get_document(conversation_id, "prine.agent", default={})
-        cwd = str(agent_doc.get("cwd") or settings.workspace.default_working_directory)
+        cwd = str(agent_doc.get("cwd") or "/workspace")
 
         ctx = TurnRuntimeContext(
             conversation_id=conversation_id,
@@ -506,7 +506,7 @@ class StandardLoopDriver:
 
             # Refresh cwd & active deferred tools from prine.agent
             agent_doc = await store.get_document(conversation_id, "prine.agent", default={})
-            ctx.cwd = str(agent_doc.get("cwd") or settings.workspace.default_working_directory)
+            ctx.cwd = str(agent_doc.get("cwd") or "/workspace")
             active_deferred = set(agent_doc.get("active_tools") or [])
 
             # Hook: prepare_request

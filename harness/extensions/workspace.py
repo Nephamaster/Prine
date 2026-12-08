@@ -1,20 +1,20 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
-from ..environment.base import SandboxUnavailableError, WorkspaceAccessError
+from ..environment.base import MountSpec, SandboxUnavailableError, WorkspaceAccessError
 from ..environment.local import LocalWorkspaceEnv
-from ..kernel.registry import ExtensionScope, PromptSection
+from ..kernel.registry import ExtensionHooks, ExtensionScope, PromptSection
 from ..kernel.tool_runtime import ToolExecutionContext
 from ..kernel.types import ToolResult, ToolSpec
 
 
 class WorkspaceExtension:
     """
-    Exposes controlled workspace tools delegated to LocalWorkspaceEnv:
+    Exposes controlled workspace tools delegated to LocalWorkspaceEnv (Mount-Based POSIX view):
       - list_files, read_file, search_in_files (parallel, replay='safe', risk='low')
-      - edit_file, write_file, rollback_file, change_cwd (sequential, replay='none', risk='medium')
+      - edit_file, write_file, rollback_file, change_cwd (sequential, replay='none', risk='medium';
+        writes to user_mount are escalated to 'high' by GovernanceHitlExtension)
       - write_final_file, exec_bash (sequential, replay='none', risk='high')
     """
 
@@ -22,29 +22,44 @@ class WorkspaceExtension:
 
     def __init__(self, env: LocalWorkspaceEnv) -> None:
         self.env = env
+        self._turn_mount_notes: dict[str, str] = {}
 
     async def setup(self, scope: ExtensionScope) -> None:
-        ws = self.env.settings.workspace
         scope.register_prompt_section(
             PromptSection(
                 section_id="workspace.aliases",
-                title="Workspace Directories",
+                title="Workspace Filesystem",
                 content=(
-                    f"- Workspace default root: `{ws.default_working_directory}`\n"
-                    "- Thread-scoped path aliases: `uploads:/`, `runtime:/`, `deliverables:/`\n"
+                    "- All file tools and `exec_bash` share the same canonical POSIX path view:\n"
+                    "  - `/workspace` (RW, default working directory): thread-isolated working files & scripts\n"
+                    "  - `/uploads` (RO): user-uploaded reference files (read-only)\n"
+                    "  - `/outputs` (RW): final user deliverables\n"
+                    "  - `/mounts/<alias>` (RO/RW): user-authorized host folders when attached\n"
                     "- Use `edit_file` / `write_file` for workspace changes (auto-snapshotted for `rollback_file`); "
-                    "use `write_final_file` for final user deliverables under `deliverables:/`."
+                    "use `write_final_file` for final deliverables under `/outputs`."
                 ),
                 stability="static",
                 order=30,
             )
         )
 
+        scope.register_prompt_section(
+            PromptSection(
+                section_id="workspace.dynamic_mounts",
+                title="Attached Host Mounts",
+                content=lambda ctx: self._turn_mount_notes.get(ctx.conversation_id, ""),
+                stability="volatile",
+                order=25,
+            )
+        )
+
+        scope.register_hooks(ExtensionHooks(prepare_request=self._on_prepare_request))
+
         scope.register_tool(
             ToolSpec(
                 name="list_files",
                 category="search",
-                description="List files and subdirectories inside an allowed workspace directory.",
+                description="List files and subdirectories inside a mounted workspace directory (default '/workspace').",
                 parameters_schema={
                     "type": "object",
                     "properties": {
@@ -64,7 +79,7 @@ class WorkspaceExtension:
             ToolSpec(
                 name="read_file",
                 category="search",
-                description="Read UTF-8 text content of a workspace file (supports uploads:/, runtime:/, deliverables:/).",
+                description="Read UTF-8 text content of a workspace file (supports /workspace, /uploads, /outputs, /mounts/<alias>).",
                 parameters_schema={
                     "type": "object",
                     "properties": {
@@ -85,7 +100,7 @@ class WorkspaceExtension:
             ToolSpec(
                 name="search_in_files",
                 category="search",
-                description="Search workspace files using a Python regular expression.",
+                description="Search mounted workspace files using a Python regular expression.",
                 parameters_schema={
                     "type": "object",
                     "properties": {
@@ -106,7 +121,7 @@ class WorkspaceExtension:
             ToolSpec(
                 name="write_file",
                 category="action",
-                description="Create or overwrite a text file inside the workspace (preserves exact literals and records rollback snapshot).",
+                description="Create or overwrite a text file inside a writable mount (preserves exact literals and records rollback snapshot).",
                 parameters_schema={
                     "type": "object",
                     "properties": {
@@ -128,7 +143,7 @@ class WorkspaceExtension:
             ToolSpec(
                 name="edit_file",
                 category="action",
-                description="Replace exact text in a workspace file (preserves exact literals and records rollback snapshot).",
+                description="Replace exact text in a writable workspace file (preserves exact literals and records rollback snapshot).",
                 parameters_schema={
                     "type": "object",
                     "properties": {
@@ -151,7 +166,7 @@ class WorkspaceExtension:
             ToolSpec(
                 name="write_final_file",
                 category="action",
-                description="Write a final deliverable file under deliverables:/ (always approval-gated).",
+                description="Write a final deliverable file under /outputs (always approval-gated).",
                 parameters_schema={
                     "type": "object",
                     "properties": {
@@ -193,7 +208,7 @@ class WorkspaceExtension:
             ToolSpec(
                 name="change_cwd",
                 category="action",
-                description="Change the conversation's working directory within allowed workspace roots.",
+                description="Change the conversation's working directory within mounted workspace paths.",
                 parameters_schema={
                     "type": "object",
                     "properties": {
@@ -213,7 +228,7 @@ class WorkspaceExtension:
             ToolSpec(
                 name="exec_bash",
                 category="action",
-                description="Execute a shell command inside the sandboxed workspace environment.",
+                description="Execute a shell command inside the sandboxed workspace environment (same POSIX mount view as file tools).",
                 parameters_schema={
                     "type": "object",
                     "properties": {
@@ -231,14 +246,53 @@ class WorkspaceExtension:
             self._exec_bash,
         )
 
-    async def _get_cwd(self, ctx: ToolExecutionContext) -> Path:
-        agent_doc = await ctx.store.get_document(ctx.conversation_id, "prine.agent", default={})
-        raw = agent_doc.get("cwd")
-        if raw:
-            return Path(str(raw))
-        return self.env.settings.workspace.default_working_directory
+    async def _load_mount_context(
+        self, store: Any, conversation_id: str
+    ) -> tuple[tuple[MountSpec, ...] | None, tuple[MountSpec, ...]]:
+        ws_doc = await store.get_document(conversation_id, "prine.workspace", default={})
+        raw_override = ws_doc.get("mounts_override")
+        if isinstance(raw_override, list) and raw_override:
+            return tuple(MountSpec.from_dict(m) for m in raw_override if isinstance(m, dict)), ()
+        raw_user = ws_doc.get("user_mounts")
+        if isinstance(raw_user, list) and raw_user:
+            return None, tuple(MountSpec.from_dict(m) for m in raw_user if isinstance(m, dict))
+        return None, ()
 
-    def _get_write_override(self, ctx: ToolExecutionContext) -> Path | None:
+    async def _on_prepare_request(self, ctx: Any) -> None:
+        mounts_override, extra_mounts = await self._load_mount_context(ctx.store, ctx.conversation_id)
+        mounts = (
+            mounts_override
+            if mounts_override is not None
+            else self.env.get_mounts(ctx.conversation_id, extra_mounts=extra_mounts)
+        )
+        # Normalize ctx.cwd to canonical virtual POSIX path so host paths never leak into Volatile Tail
+        ctx.cwd = self.env.normalize_cwd(ctx.conversation_id, ctx.cwd, mounts=mounts)
+
+        custom_lines: list[str] = []
+        for m in mounts:
+            if m.origin == "user_mount" or m.virtual_path.startswith("/parent/"):
+                custom_lines.append(f"- `{m.virtual_path}` ({m.mode.upper()}, origin={m.origin})")
+        if custom_lines:
+            self._turn_mount_notes[ctx.conversation_id] = "\n".join(custom_lines)
+        else:
+            self._turn_mount_notes.pop(ctx.conversation_id, None)
+
+    async def _get_cwd_and_mounts(
+        self, ctx: ToolExecutionContext
+    ) -> tuple[str, tuple[MountSpec, ...] | None, tuple[MountSpec, ...]]:
+        mounts_override, extra_mounts = await self._load_mount_context(ctx.store, ctx.conversation_id)
+        mounts = (
+            mounts_override
+            if mounts_override is not None
+            else self.env.get_mounts(ctx.conversation_id, extra_mounts=extra_mounts)
+        )
+        agent_doc = await ctx.store.get_document(ctx.conversation_id, "prine.agent", default={})
+        virtual_cwd = self.env.normalize_cwd(ctx.conversation_id, agent_doc.get("cwd"), mounts=mounts)
+        return virtual_cwd, mounts_override, extra_mounts
+
+    def _get_write_override(self, ctx: ToolExecutionContext):
+        from pathlib import Path
+
         raw = ctx.extra.get("write_root_override")
         return Path(str(raw)) if raw else None
 
@@ -258,12 +312,17 @@ class WorkspaceExtension:
         )
 
     async def _list_files(self, ctx: ToolExecutionContext, args: dict[str, Any]) -> ToolResult:
-        cwd = await self._get_cwd(ctx)
+        cwd, mounts_override, extra_mounts = await self._get_cwd_and_mounts(ctx)
         raw_path = str(args.get("path", ".") or ".")
         max_items = int(args.get("max_items", 100) or 100)
         try:
             items = await self.env.list_dir(
-                ctx.conversation_id, raw_path, cwd=cwd, max_items=max_items
+                ctx.conversation_id,
+                raw_path,
+                cwd=cwd,
+                max_items=max_items,
+                mounts_override=mounts_override,
+                extra_mounts=extra_mounts,
             )
         except WorkspaceAccessError as exc:
             return ToolResult(model_output=str(exc), is_error=True, error_code=exc.error_code)
@@ -277,14 +336,19 @@ class WorkspaceExtension:
             model_output="\n".join(lines) if lines else "(empty directory)",
             structured_output={
                 "entries": [
-                    {"name": e.name, "path": e.path, "is_dir": e.is_dir, "size_bytes": e.size_bytes}
+                    {
+                        "name": e.name,
+                        "path": e.virtual_path or e.path,
+                        "is_dir": e.is_dir,
+                        "size_bytes": e.size_bytes,
+                    }
                     for e in items
                 ]
             },
         )
 
     async def _read_file(self, ctx: ToolExecutionContext, args: dict[str, Any]) -> ToolResult:
-        cwd = await self._get_cwd(ctx)
+        cwd, mounts_override, extra_mounts = await self._get_cwd_and_mounts(ctx)
         raw_path = str(args["path"])
         max_tokens = args.get("max_tokens")
         try:
@@ -293,40 +357,50 @@ class WorkspaceExtension:
                 raw_path,
                 cwd=cwd,
                 max_tokens=int(max_tokens) if max_tokens else None,
+                mounts_override=mounts_override,
+                extra_mounts=extra_mounts,
             )
         except WorkspaceAccessError as exc:
             return ToolResult(model_output=str(exc), is_error=True, error_code=exc.error_code)
         except Exception as exc:
             return ToolResult(model_output=str(exc), is_error=True, error_code="READ_ERROR")
 
+        display_path = res.virtual_path or res.path
         return ToolResult(
             model_output=res.content,
             structured_output={
-                "path": res.path,
+                "path": display_path,
                 "total_chars": res.total_chars,
                 "truncated": res.truncated,
             },
-            ui_details={"path": res.path, "truncated": res.truncated},
+            ui_details={"path": display_path, "truncated": res.truncated},
         )
 
     async def _search_in_files(self, ctx: ToolExecutionContext, args: dict[str, Any]) -> ToolResult:
-        cwd = await self._get_cwd(ctx)
+        cwd, mounts_override, extra_mounts = await self._get_cwd_and_mounts(ctx)
         pattern = str(args["pattern"])
         raw_path = str(args.get("path", ".") or ".")
         try:
-            res = await self.env.search_regex(ctx.conversation_id, pattern, raw_path, cwd=cwd)
+            res = await self.env.search_regex(
+                ctx.conversation_id,
+                pattern,
+                raw_path,
+                cwd=cwd,
+                mounts_override=mounts_override,
+                extra_mounts=extra_mounts,
+            )
         except WorkspaceAccessError as exc:
             return ToolResult(model_output=str(exc), is_error=True, error_code=exc.error_code)
         except Exception as exc:
             return ToolResult(model_output=str(exc), is_error=True, error_code="SEARCH_ERROR")
 
-        lines = [f"{m.path}:{m.line_number}: {m.line}" for m in res.matches]
+        lines = [f"{m.virtual_path or m.path}:{m.line_number}: {m.line}" for m in res.matches]
         body = "\n".join(lines) if lines else f"No matches for /{pattern}/"
         return ToolResult(
             model_output=body,
             structured_output={
                 "pattern": res.pattern,
-                "root": res.root,
+                "root": res.virtual_root or res.root,
                 "match_count": len(res.matches),
                 "files_scanned": res.files_scanned,
                 "truncated": res.truncated,
@@ -334,7 +408,7 @@ class WorkspaceExtension:
         )
 
     async def _write_file(self, ctx: ToolExecutionContext, args: dict[str, Any]) -> ToolResult:
-        cwd = await self._get_cwd(ctx)
+        cwd, mounts_override, extra_mounts = await self._get_cwd_and_mounts(ctx)
         raw_path = str(args["path"])
         content = str(args.get("content", ""))
         try:
@@ -343,6 +417,8 @@ class WorkspaceExtension:
                 raw_path,
                 content,
                 cwd=cwd,
+                mounts_override=mounts_override,
+                extra_mounts=extra_mounts,
                 write_root_override=self._get_write_override(ctx),
             )
         except WorkspaceAccessError as exc:
@@ -351,25 +427,24 @@ class WorkspaceExtension:
             return ToolResult(model_output=str(exc), is_error=True, error_code="WRITE_ERROR")
 
         await self._persist_snapshot_doc(ctx, res.snapshot_id)
+        display_path = res.virtual_path or res.path
         return ToolResult(
-            model_output=(
-                f"Wrote {res.bytes_written} bytes to {res.path} (snapshot_id={res.snapshot_id})."
-            ),
+            model_output=f"Wrote {res.bytes_written} bytes to {display_path} (snapshot_id={res.snapshot_id}).",
             structured_output={
-                "path": res.path,
+                "path": display_path,
                 "bytes_written": res.bytes_written,
                 "snapshot_id": res.snapshot_id,
                 "existed_before": res.existed_before,
             },
             ui_details={
-                "path": res.path,
+                "path": display_path,
                 "snapshot_id": res.snapshot_id,
                 "diff": res.diff_preview,
             },
         )
 
     async def _edit_file(self, ctx: ToolExecutionContext, args: dict[str, Any]) -> ToolResult:
-        cwd = await self._get_cwd(ctx)
+        cwd, mounts_override, extra_mounts = await self._get_cwd_and_mounts(ctx)
         raw_path = str(args["path"])
         old_text = str(args["old_text"])
         new_text = str(args["new_text"])
@@ -382,6 +457,8 @@ class WorkspaceExtension:
                 new_text,
                 cwd=cwd,
                 replace_all=replace_all,
+                mounts_override=mounts_override,
+                extra_mounts=extra_mounts,
                 write_root_override=self._get_write_override(ctx),
             )
         except WorkspaceAccessError as exc:
@@ -390,17 +467,16 @@ class WorkspaceExtension:
             return ToolResult(model_output=str(exc), is_error=True, error_code="EDIT_ERROR")
 
         await self._persist_snapshot_doc(ctx, res.snapshot_id)
+        display_path = res.virtual_path or res.path
         return ToolResult(
-            model_output=(
-                f"Edited {res.path} ({res.bytes_written} bytes, snapshot_id={res.snapshot_id})."
-            ),
+            model_output=f"Edited {display_path} ({res.bytes_written} bytes, snapshot_id={res.snapshot_id}).",
             structured_output={
-                "path": res.path,
+                "path": display_path,
                 "bytes_written": res.bytes_written,
                 "snapshot_id": res.snapshot_id,
             },
             ui_details={
-                "path": res.path,
+                "path": display_path,
                 "snapshot_id": res.snapshot_id,
                 "diff": res.diff_preview,
             },
@@ -408,12 +484,15 @@ class WorkspaceExtension:
 
     async def _write_final_file(self, ctx: ToolExecutionContext, args: dict[str, Any]) -> ToolResult:
         raw_path = str(args["path"]).strip()
-        if not raw_path.startswith("deliverables:/"):
-            raw_path = f"deliverables:/{raw_path.lstrip('/')}"
+        if raw_path.startswith("deliverables:/"):
+            raw_path = f"/outputs/{raw_path[len('deliverables:/'):].lstrip('/')}"
+        elif not raw_path.startswith("/outputs/") and raw_path != "/outputs":
+            raw_path = f"/outputs/{raw_path.lstrip('/')}"
         return await self._write_file(ctx, {**args, "path": raw_path})
 
     async def _rollback_file(self, ctx: ToolExecutionContext, args: dict[str, Any]) -> ToolResult:
         snapshot_id = str(args["snapshot_id"])
+        _, mounts_override, extra_mounts = await self._get_cwd_and_mounts(ctx)
         # Hydrate snapshot metadata from durable store if restarted
         if self.env.get_snapshot_meta(snapshot_id) is None:
             doc = await ctx.store.get_document(ctx.conversation_id, "workspace.snapshots", default={})
@@ -422,30 +501,43 @@ class WorkspaceExtension:
                 self.env.register_snapshot_meta(meta)
 
         try:
-            res = await self.env.rollback_file(ctx.conversation_id, snapshot_id)
+            res = await self.env.rollback_file(
+                ctx.conversation_id,
+                snapshot_id,
+                mounts_override=mounts_override,
+                extra_mounts=extra_mounts,
+            )
         except WorkspaceAccessError as exc:
             return ToolResult(model_output=str(exc), is_error=True, error_code=exc.error_code)
         except Exception as exc:
             return ToolResult(model_output=str(exc), is_error=True, error_code="ROLLBACK_ERROR")
 
+        display_path = res.virtual_path or res.path
         return ToolResult(
-            model_output=f"Rollback {res.action} for {res.path} ({res.bytes_restored} bytes).",
+            model_output=f"Rollback {res.action} for {display_path} ({res.bytes_restored} bytes).",
             structured_output={
                 "snapshot_id": res.snapshot_id,
-                "path": res.path,
+                "path": display_path,
                 "action": res.action,
                 "bytes_restored": res.bytes_restored,
             },
         )
 
     async def _change_cwd(self, ctx: ToolExecutionContext, args: dict[str, Any]) -> ToolResult:
-        cwd = await self._get_cwd(ctx)
+        cwd, mounts_override, extra_mounts = await self._get_cwd_and_mounts(ctx)
         raw_path = str(args["path"])
         try:
-            target = self.env.resolve_path(ctx.conversation_id, raw_path, cwd=cwd, write=False)
-            if not target.exists() or not target.is_dir():
+            resolved = self.env.resolve_mount_path(
+                ctx.conversation_id,
+                raw_path,
+                cwd=cwd,
+                write=False,
+                mounts_override=mounts_override,
+                extra_mounts=extra_mounts,
+            )
+            if not resolved.host_path.exists() or not resolved.host_path.is_dir():
                 return ToolResult(
-                    model_output=f"Directory does not exist: {raw_path}",
+                    model_output=f"Directory does not exist: {resolved.virtual_path}",
                     is_error=True,
                     error_code="NOT_A_DIRECTORY",
                 )
@@ -453,20 +545,29 @@ class WorkspaceExtension:
             return ToolResult(model_output=str(exc), is_error=True, error_code=exc.error_code)
 
         def _mutate(doc: dict[str, Any]) -> dict[str, Any]:
-            doc["cwd"] = str(target)
+            doc["cwd"] = resolved.virtual_path
             return doc
 
         await ctx.store.update_document(ctx.conversation_id, "prine.agent", _mutate, default={})
         return ToolResult(
-            model_output=f"Working directory changed to {target}",
-            structured_output={"cwd": str(target)},
+            model_output=f"Working directory changed to {resolved.virtual_path}",
+            structured_output={"cwd": resolved.virtual_path},
         )
 
     async def _exec_bash(self, ctx: ToolExecutionContext, args: dict[str, Any]) -> ToolResult:
-        cwd = await self._get_cwd(ctx)
+        cwd, mounts_override, extra_mounts = await self._get_cwd_and_mounts(ctx)
+        exec_cwd: str = cwd
         if args.get("cwd"):
             try:
-                cwd = self.env.resolve_path(ctx.conversation_id, str(args["cwd"]), cwd=cwd, write=False)
+                resolved = self.env.resolve_mount_path(
+                    ctx.conversation_id,
+                    str(args["cwd"]),
+                    cwd=cwd,
+                    write=False,
+                    mounts_override=mounts_override,
+                    extra_mounts=extra_mounts,
+                )
+                exec_cwd = resolved.virtual_path
             except WorkspaceAccessError as exc:
                 return ToolResult(model_output=str(exc), is_error=True, error_code=exc.error_code)
 
@@ -477,9 +578,11 @@ class WorkspaceExtension:
             res = await self.env.exec_command(
                 ctx.conversation_id,
                 command,
-                cwd=cwd,
+                cwd=exec_cwd,
                 timeout_s=timeout_s,
                 cancel_event=ctx.fence.cancel_event,
+                mounts_override=mounts_override,
+                extra_mounts=extra_mounts,
             )
         except SandboxUnavailableError as exc:
             await ctx.store.append_entry(

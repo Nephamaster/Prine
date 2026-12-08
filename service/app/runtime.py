@@ -170,6 +170,27 @@ class PrineServiceController:
             "has_more": sl.has_more,
         }
 
+    async def list_mounts(self, conversation_id: str) -> dict[str, Any]:
+        mounts = await self.harness.list_mounts(conversation_id)
+        return {"conversation_id": conversation_id, "mounts": mounts}
+
+    async def add_user_mount(
+        self,
+        conversation_id: str,
+        *,
+        host_path: str,
+        alias: str,
+        mode: Literal["ro", "rw"] = "ro",
+    ) -> dict[str, Any]:
+        mount = await self.harness.add_user_mount(
+            conversation_id, host_path=host_path, alias=alias, mode=mode
+        )
+        return {"conversation_id": conversation_id, "mount": mount}
+
+    async def remove_user_mount(self, conversation_id: str, alias: str) -> dict[str, Any]:
+        removed = await self.harness.remove_user_mount(conversation_id, alias)
+        return {"conversation_id": conversation_id, "alias": alias, "removed": removed}
+
     async def mcp_catalog(self) -> dict[str, Any]:
         mcp_ext = self.harness.extra_context.get("mcp_extension")
         if mcp_ext is None:

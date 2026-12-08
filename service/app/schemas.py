@@ -36,6 +36,11 @@ if HAS_PYDANTIC:
     class CompactRequest(BaseModel):
         keep_recent_entries: int | None = None
 
+    class AddMountRequest(BaseModel):
+        host_path: str = Field(..., min_length=1)
+        alias: str = Field(..., min_length=1, max_length=48)
+        mode: Literal["ro", "rw"] = "ro"
+
     class UpdateModelSettingsRequest(BaseModel):
         id: str | None = None
         api: str | None = None
@@ -79,6 +84,12 @@ else:
     @dataclass
     class CompactRequest:  # type: ignore[no-redef]
         keep_recent_entries: int | None = None
+
+    @dataclass
+    class AddMountRequest:  # type: ignore[no-redef]
+        host_path: str = ""
+        alias: str = ""
+        mode: Literal["ro", "rw"] = "ro"
 
     @dataclass
     class UpdateModelSettingsRequest:  # type: ignore[no-redef]

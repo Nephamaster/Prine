@@ -334,14 +334,55 @@ class RuntimeStore:
 
         return await self._run_read(_op)
 
-    async def delete_conversation(self, conversation_id: str) -> bool:
-        def _op(conn: sqlite3.Connection) -> bool:
-            cur = conn.execute(
-                "DELETE FROM conversations WHERE conversation_id = ?", (conversation_id,)
+    async def list_descendant_ids(self, conversation_id: str) -> list[str]:
+        """Return all descendant child conversation IDs (excluding root) via recursive CTE."""
+        def _op(conn: sqlite3.Connection) -> list[str]:
+            rows = conn.execute(
+                """
+                WITH RECURSIVE descendants(id) AS (
+                    SELECT conversation_id FROM conversations WHERE parent_id = ?
+                    UNION ALL
+                    SELECT c.conversation_id FROM conversations c
+                    JOIN descendants d ON c.parent_id = d.id
+                )
+                SELECT id FROM descendants
+                """,
+                (conversation_id,),
+            ).fetchall()
+            return [str(r[0]) for r in rows]
+
+        return await self._run_read(_op)
+
+    async def delete_conversation_tree(self, conversation_id: str) -> list[str]:
+        """Atomically delete a conversation and all of its descendant subagent conversations."""
+        def _op(conn: sqlite3.Connection) -> list[str]:
+            rows = conn.execute(
+                """
+                WITH RECURSIVE descendants(id) AS (
+                    SELECT conversation_id FROM conversations WHERE conversation_id = ?
+                    UNION ALL
+                    SELECT c.conversation_id FROM conversations c
+                    JOIN descendants d ON c.parent_id = d.id
+                )
+                SELECT id FROM descendants
+                """,
+                (conversation_id,),
+            ).fetchall()
+            ids = [str(r[0]) for r in rows]
+            if not ids:
+                return []
+            placeholders = ",".join("?" for _ in ids)
+            conn.execute(
+                f"DELETE FROM conversations WHERE conversation_id IN ({placeholders})",
+                tuple(ids),
             )
-            return cur.rowcount > 0
+            return ids
 
         return await self._run_write(_op)
+
+    async def delete_conversation(self, conversation_id: str) -> bool:
+        deleted = await self.delete_conversation_tree(conversation_id)
+        return bool(deleted)
 
     async def update_conversation_status(
         self,

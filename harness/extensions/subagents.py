@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..environment.base import MountSpec
 from ..environment.local import LocalWorkspaceEnv
 from ..kernel.harness import PrineHarness
 from ..kernel.registry import ExtensionScope
@@ -190,14 +191,60 @@ class SubagentExtension:
             self._handle_delegate_subagent,
         )
 
-    def _next_worker_dir(self, parent_conv_id: str) -> tuple[str, Path]:
-        base_runtime = self.env.resolve_path(parent_conv_id, "runtime:/subagents", write=False)
+    async def _next_worker_dir_and_mounts(
+        self, parent_conv_id: str
+    ) -> tuple[str, Path, tuple[MountSpec, ...]]:
+        ws_doc = await self.harness.store.get_document(parent_conv_id, "prine.workspace", default={})
+        raw_user = ws_doc.get("user_mounts")
+        extra_mounts = (
+            tuple(MountSpec.from_dict(m) for m in raw_user if isinstance(m, dict))
+            if isinstance(raw_user, list)
+            else ()
+        )
+        parent_mounts = self.env.get_mounts(parent_conv_id, extra_mounts=extra_mounts)
+        parent_work = next(m.host_path for m in parent_mounts if m.virtual_path == "/workspace")
+        parent_uploads = next(
+            (m.host_path for m in parent_mounts if m.virtual_path == "/uploads"),
+            parent_work,
+        )
+
+        subagents_base = (parent_work / "subagents").resolve()
+        subagents_base.mkdir(parents=True, exist_ok=True)
         existing_max = 0
-        if base_runtime.exists() and base_runtime.is_dir():
-            for child in base_runtime.iterdir():
-                m = re.fullmatch(r"worker_(\d+)", child.name)
-                if m:
-                    existing_max = max(existing_max, int(m.group(1)))
+        for child in subagents_base.iterdir():
+            m = re.fullmatch(r"worker_(\d+)", child.name)
+            if m:
+                existing_max = max(existing_max, int(m.group(1)))
+        next_num = max(self._worker_counter, existing_max) + 1
+        self._worker_counter = next_num
+        worker_name = f"worker_{next_num:03d}"
+        worker_dir = (subagents_base / worker_name).resolve()
+        worker_dir.mkdir(parents=True, exist_ok=True)
+
+        # Declarative child mount table: writable ONLY inside /workspace (worker_NNN); parent & user mounts RO
+        child_mounts: list[MountSpec] = [
+            MountSpec("workspace", "/workspace", worker_dir, "rw", "system"),
+            MountSpec("parent_workspace", "/parent/workspace", parent_work, "ro", "system"),
+            MountSpec("uploads", "/uploads", parent_uploads, "ro", "system"),
+        ]
+        for pm in parent_mounts:
+            if pm.origin == "user_mount":
+                child_mounts.append(
+                    MountSpec(pm.alias, pm.virtual_path, pm.host_path, "ro", "user_mount")
+                )
+        return worker_name, worker_dir, tuple(child_mounts)
+
+    def _next_worker_dir(self, parent_conv_id: str) -> tuple[str, Path]:
+        """Synchronous helper retained for direct unit tests."""
+        parent_mounts = self.env.get_mounts(parent_conv_id)
+        parent_work = next(m.host_path for m in parent_mounts if m.virtual_path == "/workspace")
+        base_runtime = (parent_work / "subagents").resolve()
+        base_runtime.mkdir(parents=True, exist_ok=True)
+        existing_max = 0
+        for child in base_runtime.iterdir():
+            m = re.fullmatch(r"worker_(\d+)", child.name)
+            if m:
+                existing_max = max(existing_max, int(m.group(1)))
         next_num = max(self._worker_counter, existing_max) + 1
         self._worker_counter = next_num
         worker_name = f"worker_{next_num:03d}"
@@ -214,7 +261,7 @@ class SubagentExtension:
         checks_spec = list(args.get("checks") or [])
 
         task_id = new_id("subtask")
-        worker_name, worker_dir = self._next_worker_dir(ctx.conversation_id)
+        worker_name, worker_dir, child_mounts = await self._next_worker_dir_and_mounts(ctx.conversation_id)
         t0 = time.monotonic()
 
         child_conv = await self.harness.create_conversation(
@@ -228,18 +275,25 @@ class SubagentExtension:
         )
         child_id = child_conv.conversation_id
 
-        # Set child working directory to its isolated worker directory
+        # Bind child's isolated mount table and set canonical virtual cwd = /workspace
+        await self.harness.store.update_document(
+            child_id,
+            "prine.workspace",
+            lambda doc: {**doc, "mounts_override": [m.to_dict() for m in child_mounts]},
+            default={},
+        )
         await self.harness.store.update_document(
             child_id,
             "prine.agent",
-            lambda doc: {**doc, "cwd": str(worker_dir)},
+            lambda doc: {**doc, "cwd": "/workspace"},
             default={},
         )
 
         prompt_parts = [
             f"You are isolated worker `{worker_name}`.",
             f"Task: {task}",
-            f"Isolated output directory: `{worker_dir}` (you may read workspace files, and write ONLY inside your worker directory).",
+            "Isolated working directory: `/workspace` (write deliverables such as `/workspace/result.md` here; "
+            "parent files are read-only under `/parent/workspace` and `/uploads`).",
         ]
         if context_str:
             prompt_parts.append(f"Context:\n{context_str}")
@@ -294,7 +348,6 @@ class SubagentExtension:
                     child_id,
                     child_prompt,
                     extra_context={
-                        "write_root_override": str(worker_dir),
                         "max_turn_tool_steps": self.harness.settings.runtime.subagents.max_steps,
                     },
                 )

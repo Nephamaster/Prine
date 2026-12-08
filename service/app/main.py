@@ -6,6 +6,7 @@ from typing import Any
 
 from .runtime import BusyConversationError, PrineServiceController, ServiceRuntimeManager
 from .schemas import (
+    AddMountRequest,
     CompactRequest,
     CreateConversationRequest,
     ResolveWaitRequest,
@@ -213,6 +214,36 @@ def create_app(
     async def abort(conversation_id: str) -> dict[str, Any]:
         try:
             return await _ctrl().abort(conversation_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/v1/conversations/{conversation_id}/mounts")
+    async def list_mounts(conversation_id: str) -> dict[str, Any]:
+        try:
+            return await _ctrl().list_mounts(conversation_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/v1/conversations/{conversation_id}/mounts")
+    async def add_mount(conversation_id: str, req: AddMountRequest) -> dict[str, Any]:
+        from harness.environment.base import WorkspaceAccessError
+
+        try:
+            return await _ctrl().add_user_mount(
+                conversation_id,
+                host_path=req.host_path,
+                alias=req.alias,
+                mode=req.mode,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (WorkspaceAccessError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/v1/conversations/{conversation_id}/mounts/{alias}")
+    async def remove_mount(conversation_id: str, alias: str) -> dict[str, Any]:
+        try:
+            return await _ctrl().remove_user_mount(conversation_id, alias)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 

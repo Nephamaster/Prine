@@ -50,8 +50,8 @@ type Props = {
 const STARTERS = [
   {
     title: "浏览当前工作区",
-    subtitle: "了解项目目录与关键代码模块",
-    prompt: "请列出 workspace 目录文件并简要总结当前结构。",
+    subtitle: "查看 /workspace 目录与可用挂载点",
+    prompt: "请列出 /workspace 目录文件并简要总结当前结构。",
   },
   {
     title: "发现扩展与 MCP 工具",
@@ -61,7 +61,7 @@ const STARTERS = [
   {
     title: "体验安全编辑与回滚",
     subtitle: "触发原生审批卡与写前快照",
-    prompt: "在 workspace 下新建一个 hello_prine.md 文件，写入 3 条项目特点。",
+    prompt: "在 /workspace 下新建一个 hello_prine.md 文件，写入 3 条项目特点。",
   },
   {
     title: "派发并行子代理",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import posixpath
 import re
 import shlex
 from typing import Any
@@ -180,6 +181,12 @@ class GovernanceHitlExtension:
             return "high", "", False
 
         if spec.name in ("write_file", "edit_file", "rollback_file"):
+            # Escalate mutations targeting user-mounted host folders (/mounts/*) to mandatory HIGH approval
+            raw_target = str(call.arguments.get("path", "") or "").strip()
+            if raw_target:
+                norm_target = posixpath.normpath(raw_target) if raw_target.startswith("/") else ""
+                if norm_target == "/mounts" or norm_target.startswith("/mounts/"):
+                    return "high", "", False
             return "medium", "workspace_write", True
 
         if spec.risk_level == "high":

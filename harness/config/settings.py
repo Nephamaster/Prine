@@ -79,6 +79,12 @@ class ModelConfig:
 @dataclass(frozen=True)
 class WorkspaceConfig:
     root: Path = field(default_factory=lambda: Path(".").resolve())
+    workspaces_root: Path = field(default_factory=lambda: Path("./.prine/workspaces").resolve())
+    isolation_mode: Literal["thread", "shared"] = "thread"
+    default_mounts: tuple[dict[str, Any], ...] = ()
+    max_secret_scan_depth: int = 4
+    max_secret_scan_entries: int = 2000
+    # Legacy compatibility fields (used when isolation_mode == "shared" or loading older configs)
     allowed_roots: tuple[Path, ...] = ()
     default_working_directory: Path = field(default_factory=lambda: Path("./workspace").resolve())
     uploads_root: Path = field(default_factory=lambda: Path("./workspace/uploads").resolve())
@@ -312,18 +318,45 @@ class PrineSettings:
         )
 
         ws_raw = merged.get("workspace") or {}
+        rt_raw = merged.get("runtime") or {}
         ws_root = _resolve_path(ws_raw.get("root", "."), base_dir)
+        data_dir_resolved = _resolve_path(rt_raw.get("data_dir", "./.prine"), ws_root)
+
         allowed_raw = ws_raw.get("allowed_roots")
         if allowed_raw is None:
-            allowed_roots = (
-                _resolve_path("./workspace", ws_root),
-                _resolve_path("./.prine", ws_root),
-            )
+            allowed_roots = (_resolve_path("./workspace", ws_root),)
         else:
             allowed_roots = tuple(_resolve_path(p, ws_root) for p in allowed_raw)
 
+        workspaces_root = _resolve_path(
+            ws_raw.get("workspaces_root", str(data_dir_resolved / "workspaces")), ws_root
+        )
+        raw_iso = ws_raw.get("isolation_mode")
+        if raw_iso is not None:
+            iso_str = str(raw_iso).strip().lower()
+            if iso_str not in ("thread", "shared"):
+                raise ValueError(f"Invalid workspace.isolation_mode: {raw_iso}")
+            isolation_mode: Literal["thread", "shared"] = iso_str  # type: ignore[assignment]
+        elif "workspaces_root" in ws_raw:
+            isolation_mode = "thread"
+        elif ws_raw.get("thread_scoped_directories") is False:
+            isolation_mode = "shared"
+        elif "default_working_directory" in ws_raw:
+            # Backward-compatible default for legacy configs pointing at a single shared directory
+            isolation_mode = "shared"
+        else:
+            isolation_mode = "thread"
+
+        default_mounts_raw = ws_raw.get("default_mounts") or []
+        default_mounts = tuple(dict(m) for m in default_mounts_raw if isinstance(m, dict))
+
         workspace = WorkspaceConfig(
             root=ws_root,
+            workspaces_root=workspaces_root,
+            isolation_mode=isolation_mode,
+            default_mounts=default_mounts,
+            max_secret_scan_depth=int(ws_raw.get("max_secret_scan_depth", 4)),
+            max_secret_scan_entries=int(ws_raw.get("max_secret_scan_entries", 2000)),
             allowed_roots=allowed_roots,
             default_working_directory=_resolve_path(ws_raw.get("default_working_directory", "./workspace"), ws_root),
             uploads_root=_resolve_path(ws_raw.get("uploads_root", "./workspace/uploads"), ws_root),
@@ -332,7 +365,6 @@ class PrineSettings:
             thread_scoped_directories=bool(ws_raw.get("thread_scoped_directories", True)),
         )
 
-        rt_raw = merged.get("runtime") or {}
         wd_raw = rt_raw.get("watchdog") or {}
         cmp_raw = rt_raw.get("compaction") or {}
         sub_raw = rt_raw.get("subagents") or {}
